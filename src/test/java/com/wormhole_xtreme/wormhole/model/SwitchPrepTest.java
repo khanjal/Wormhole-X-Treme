@@ -82,13 +82,13 @@ class SwitchPrepTest
     // ---- permissions ------------------------------------------------------------------------
 
     @Test
-    void aDhdTypeHasABuildNodeAndTheWordDhdIsNoRingsNode()
+    void aDhdTypeHasABuildNodeAndAShapeCalledDhdKeepsItsOwn()
     {
-        assertEquals("wormhole.build.dhd.sign", ShapePermissions.dhdBuildNode("Sign"));
-        assertEquals("wormhole.build.dhd.my_type", ShapePermissions.dhdBuildNode("my type"));
+        assertEquals("wormhole.build-dhd.sign", ShapePermissions.dhdBuildNode("Sign"));
+        assertEquals("wormhole.build-dhd.my_type", ShapePermissions.dhdBuildNode("my type"));
         assertNull(ShapePermissions.dhdBuildNode("!!"));
         assertNull(ShapePermissions.dhdBuildNode(null));
-        assertNull(ShapePermissions.buildNode("Dhd"), "a ring called dhd must not collide with wormhole.build.dhd");
+        assertEquals("wormhole.build.dhd", ShapePermissions.buildNode("Dhd"), "a shape called dhd keeps the node it always had");
         assertEquals("wormhole.build.standard", ShapePermissions.buildNode("Standard"));
     }
 
@@ -99,14 +99,14 @@ class SwitchPrepTest
         assertTrue(ShapePermissions.mayBuildDhd(nothingSet, "Sign"), "a server that does nothing loses nothing");
 
         final Player denied = mock(Player.class);
-        when(denied.isPermissionSet("wormhole.build.dhd.sign")).thenReturn(true);
-        when(denied.hasPermission("wormhole.build.dhd.sign")).thenReturn(false);
+        when(denied.isPermissionSet("wormhole.build-dhd.sign")).thenReturn(true);
+        when(denied.hasPermission("wormhole.build-dhd.sign")).thenReturn(false);
         assertFalse(ShapePermissions.mayBuildDhd(denied, "Sign"));
         assertTrue(ShapePermissions.mayBuildDhd(denied, "Plain"), "only that type");
 
         final Player granted = mock(Player.class);
-        when(granted.isPermissionSet("wormhole.build.dhd.sign")).thenReturn(true);
-        when(granted.hasPermission("wormhole.build.dhd.sign")).thenReturn(true);
+        when(granted.isPermissionSet("wormhole.build-dhd.sign")).thenReturn(true);
+        when(granted.hasPermission("wormhole.build-dhd.sign")).thenReturn(true);
         assertTrue(ShapePermissions.mayBuildDhd(granted, "Sign"));
     }
 
@@ -238,12 +238,25 @@ class SwitchPrepTest
     void anEditedVersionTwoCopyOfARingNameIsNotedAndTheBundledRingIsNot() throws Exception
     {
         Files.writeString(new File(dir, "FixtureRing.shape").toPath(), OLD_SHAPE.replace("Gone", "FixtureRing"), StandardCharsets.UTF_8);
-        assertEquals(List.of("FixtureRing.shape"), ShippedShapes.editedLegacyCopies(dir, List.of("FixtureRing.shape")));
+        assertEquals(List.of("FixtureRing.shape"), ShippedShapes.editedLegacyCopies(dir, List.of("FixtureRing.shape"), Set.of()));
 
         Files.writeString(new File(dir, "FixtureRing.shape").toPath(), ShippedShapes.bundled("gate", "FixtureRing.shape"), StandardCharsets.UTF_8);
-        assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("FixtureRing.shape")).isEmpty(), "the version 3 file is not a legacy copy");
+        assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("FixtureRing.shape"), Set.of()).isEmpty(), "the version 3 file is not a legacy copy");
 
-        assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("Absent.shape")).isEmpty());
+        assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("Absent.shape"), Set.of()).isEmpty());
         ShippedShapes.noteLegacyCopies(dir, List.of("FixtureRing.shape"));
+    }
+
+    @Test
+    void anUntouchedOlderCopyTheStartSkippedIsNotReportedAsEdited() throws Exception
+    {
+        final String older = OLD_SHAPE.replace("Gone", "FixtureRing");
+        Files.writeString(new File(dir, "FixtureRing.shape").toPath(), older, StandardCharsets.UTF_8);
+        final Set<String> shipped = Set.of("FixtureRing.shape " + ShippedShapes.hash(older));
+
+        assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("FixtureRing.shape"), shipped).isEmpty(),
+            "a version some release shipped was never edited");
+        assertEquals(List.of("FixtureRing.shape"), ShippedShapes.editedLegacyCopies(dir, List.of("FixtureRing.shape"), Set.of()),
+            "with no list to go on it cannot be told from an edit");
     }
 }
