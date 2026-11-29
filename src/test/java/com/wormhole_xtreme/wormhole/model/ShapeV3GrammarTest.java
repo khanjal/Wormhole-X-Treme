@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -762,60 +763,214 @@ class ShapeV3GrammarTest
         assertTrue(mentions(ShapeV3Rules.problems(sneaky), "contains Name="));
     }
 
+    // ---- third review -------------------------------------------------------------------------
+
+    @Test
+    void anEmptyCellIsARuleProblemNotAWiderGrid()
+    {
+        final String[] lines = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP][]"};
+        assertTrue(mentions(ShapeV3Rules.problems(lines), "not a row of cells"), ShapeV3Rules.problems(lines).toString());
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(lines));
+        for (final String row : new String[] {"[S][[S]", "[S] ", "[S]x", "[S:EP] [S]", "[S:EP]]"})
+        {
+            assertFalse(ShapeV3Rules.problems(new String[] {"Name=R", "Version=3", "GateShape=", "Layer#1=", row}).isEmpty(), row);
+        }
+    }
+
+    @Test
+    void aNameLineThatGivesNoNameIsARuleProblemNotAnIndexError()
+    {
+        for (final String name : new String[] {"Name==", "Name=="})
+        {
+            final String[] lines = {name, "Version=3", "GateShape=", "Layer#1=", "[S:EP]"};
+            assertTrue(mentions(ShapeV3Rules.problems(lines), "gives no name"), ShapeV3Rules.problems(lines).toString());
+            final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new RingShape(lines));
+            assertFalse(e.getMessage().contains("Index"), e.getMessage());
+        }
+    }
+
+    @Test
+    void aLayerHeaderWithATrailingSpaceIsRefusedByTheRulesNotJustTheReader()
+    {
+        final String[] dhd = {"Name=T", "Version=3", "Type=DHD", "Layer#1= ", "[S:A]"};
+        assertTrue(mentions(ShapeV3Rules.problems(dhd), "not a layer header"), ShapeV3Rules.problems(dhd).toString());
+        final String[] ring = {"Name=R", "Version=3", "GateShape=", "Layer#1= ", "[S:EP]"};
+        assertFalse(ShapeV3Rules.problems(ring).isEmpty());
+    }
+
+    @Test
+    void numericSettingsMustBeNumbersInRangeAndGivenOnce()
+    {
+        for (final String bad : new String[] {"WOOSH_TICKS=x", "LIGHT_TICKS=99999999999", "LIGHT_TICKS=-1", "WOOSH_TICKS=1.5",
+            "LIGHT_TICKS=100001"})
+        {
+            final String[] lines = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "", bad};
+            assertTrue(mentions(ShapeV3Rules.problems(lines), bad.split("=")[0] + "= must be"), bad + ShapeV3Rules.problems(lines));
+            final RuntimeException e = assertThrows(RuntimeException.class, () -> new RingShape(lines));
+            assertTrue(e instanceof IllegalArgumentException && !(e instanceof NumberFormatException), bad + " gave " + e);
+        }
+        final String[] ok = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "", "WOOSH_TICKS = 3;", "LIGHT_TICKS=100000"};
+        assertEquals(List.of(), ShapeV3Rules.problems(ok));
+        assertTrue(new RingShape(ok).getShapeWooshTicks() >= 0);
+        final String[] twice = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "", "LIGHT_TICKS=2", "LIGHT_TICKS=3"};
+        assertTrue(mentions(ShapeV3Rules.problems(twice), "more than one LIGHT_TICKS="));
+    }
+
+    @Test
+    void aRepeatedRangeIsARuleProblem()
+    {
+        final List<String> problems = ShapeV3Rules.problems(
+            new String[] {"Name=T", "Version=3", "Type=DHD", "RANGE=8", "RANGE=4", "Layer#1=", "[S:A]"});
+        assertTrue(mentions(problems, "more than one RANGE="), problems.toString());
+    }
+
+    @Test
+    void theLoadedShapeIsComparedCellByCellAndTheFirstDifferingCellIsNamed()
+    {
+        final String[] file = ring();
+        final List<StargateShapeLayer> loaded = new ArrayList<>(new RingShape(file).getShapeLayers());
+        assertNull(ShapeV3Rules.modelMismatch(file, loaded), "an honest load matches");
+
+        // A layer 1 that lost its :EP, as a drifting reader might load it.
+        loaded.set(1, new StargateShapeLayer(new String[] {"[S][S][S]", "[S][P][S]", "[S][S][S]"}, 3, 3));
+        final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ShapeV3Rules.requireModel(file, loaded));
+        assertTrue(e.getMessage().contains("Layer#1 row 3, cell 2"), e.getMessage());
+        assertTrue(e.getMessage().contains("[EP, S]") && e.getMessage().contains("[S]"), e.getMessage());
+
+        final List<StargateShapeLayer> missing = new ArrayList<>(new RingShape(file).getShapeLayers());
+        missing.set(2, null);
+        assertTrue(ShapeV3Rules.modelMismatch(file, missing).contains("Layer#2 is in the file but was not loaded"));
+        final List<StargateShapeLayer> extra = new ArrayList<>(new RingShape(file).getShapeLayers());
+        extra.add(extra.get(1));
+        assertTrue(ShapeV3Rules.modelMismatch(file, extra).contains("no such layer"));
+    }
+
+    @Test
+    void everyKindOfCellIsCompared()
+    {
+        final String[] file = {"Name=R", "Version=3", "GateShape=", "Layer#1=",
+            "[S:N][S:C][S:L#4][P][S:EM]", "[C:W#2][S:EP:L][P:W][I][S:C:L#2]", "", "Layer#2=",
+            "[I][I][I][I:DHD][I]", "[I][I][I][I][I]", ""};
+        assertEquals(List.of(), ShapeV3Rules.problems(file));
+        final RingShape ring = new RingShape(file);
+        assertNull(ShapeV3Rules.modelMismatch(file, ring.getShapeLayers()));
+
+        for (final String drift : new String[] {"[S:N][S:C][S:L#4][P][S]", "[S:N][S:C][S:L#5][P][S:EM]", "[S:N][S][S:L#4][P][S:EM]"})
+        {
+            final List<StargateShapeLayer> layers = new ArrayList<>(ring.getShapeLayers());
+            layers.set(1, new StargateShapeLayer(new String[] {drift, "[C:W#2][S:EP:L][P:W][I][S:C:L#2]"}, 2, 5));
+            assertNotNull(ShapeV3Rules.modelMismatch(file, layers), drift);
+        }
+    }
+
+    @Test
+    void disablingTheCheckWouldLetADriftingReaderThrough()
+    {
+        // The seam stands between the loaded layers and the check; a ring loaded with a layer missing
+        // its exit must be refused by the constructor, which only the check can do.
+        final java.util.function.UnaryOperator<List<StargateShapeLayer>> before = ShapeV3Rules.loadedView;
+        ShapeV3Rules.loadedView = layers ->
+        {
+            final List<StargateShapeLayer> copy = new ArrayList<>(layers);
+            copy.set(1, new StargateShapeLayer(new String[] {"[S][S][S]", "[S][P][S]", "[S][S][S]"}, 3, 3));
+            return copy;
+        };
+        try
+        {
+            final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new RingShape(ring()));
+            assertTrue(e.getMessage().contains("does not match its file"), e.getMessage());
+            assertThrows(IllegalArgumentException.class, () -> new DhdShape(new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"}));
+        }
+        finally
+        {
+            ShapeV3Rules.loadedView = before;
+        }
+    }
+
     @Test
     void rulesAndReadersAgreeOnManyMutatedFiles()
     {
-        // Whatever is done to a clean file, the rules either name a problem, or the model loads and
-        // matches what the rules counted. It must never load with a hole, and never throw anything
-        // but IllegalArgumentException for a file the rules passed.
-        final String[] pool = {"Layer#2=", "GateShape=", "Name=X", "[S: A]", "[I:DHD]", " Layer#1=", "# c", "RANGE=3",
-            "", "", "[S:A]", "[S:EP]", "Layer#9=", "WOOSH_TICKS=2"};
+        // Whatever is done to a clean file, either the rules name a problem and the model refuses it,
+        // or the model loads AND equals the model the rules read, cell by cell.
+        final String[] pool = {"Layer#2=", "GateShape=", "Name=X", "Name==", "Name = Y", "[S: A]", "[I:DHD]", " Layer#1=", "Layer#1= ",
+            "# c", "RANGE=3", "RANGE=3", "", "", "[S:A]", "[S:EP]", "[S:EP][]", "[]", "Layer#9=", "WOOSH_TICKS=2", "WOOSH_TICKS=x",
+            "LIGHT_TICKS=99999999999", "LIGHT_TICKS=3", "LIGHT_TICKS=3", "SOUND_SCALE=2", "USE_COST=x", "Version=3", "Type=DHD",
+            "Type=Ring", "type=DHD", "[S][S][S][S][S]", "[S][P][P][P][S", "[[S]]"};
         final java.util.Random random = new java.util.Random(46);
-        for (int n = 0; n < 3000; n++)
+        int passed = 0;
+        final int runs = 3000;
+        for (int n = 0; n < runs; n++)
         {
             final boolean ring = n % 2 == 0;
             final List<String> lines = new ArrayList<>(List.of(ring ? ring() : dhd()));
-            for (int m = 1 + random.nextInt(3); m > 0; m--)
+            for (int m = random.nextInt(10) < 6 ? 1 : 2; m > 0; m--)
             {
                 mutate(lines, random, pool);
             }
             final String[] file = lines.toArray(new String[0]);
             final List<String> problems = ShapeV3Rules.problems(file);
             RuntimeException thrown = null;
-            final boolean kindMatches = ShapeHeader.read(file).kind() == (ring ? ShapeKind.RING : ShapeKind.DHD);
+            Object shape = null;
+            boolean kindMatches;
             try
             {
-                if (kindMatches)
+                kindMatches = ShapeHeader.read(file).kind() == (ring ? ShapeKind.RING : ShapeKind.DHD);
+            }
+            catch (final IllegalArgumentException badType)
+            {
+                assertFalse(problems.isEmpty(), "a header the reader refuses must be a rule problem: " + lines);
+                continue;
+            }
+            if (kindMatches)
+            {
+                try
                 {
-                    assertNotNull(ring ? new RingShape(file) : new DhdShape(file));
+                    shape = ring ? new RingShape(file) : new DhdShape(file);
+                }
+                catch (final RuntimeException e)
+                {
+                    thrown = e;
                 }
             }
-            catch (final RuntimeException e)
+            if (!kindMatches)
             {
-                thrown = e;
+                continue;
             }
-            if (kindMatches && problems.isEmpty())
+            if (problems.isEmpty())
             {
+                passed++;
                 assertEquals(null, thrown, "the rules passed but the model threw " + thrown + " for " + lines);
+                final List<StargateShapeLayer> layers = ring ? ((RingShape) shape).getShapeLayers() : ((DhdShape) shape).getLayersForCheck();
+                assertNull(ShapeV3Rules.modelMismatch(file, layers), "loaded model differs from the rules' for " + lines);
+                if (ring)
+                {
+                    assertEquals(ShapeHeader.read(file).name(), ((RingShape) shape).getShapeName(), "name for " + lines);
+                }
             }
-            else if (kindMatches)
+            else
             {
                 assertTrue(thrown instanceof IllegalArgumentException, "the rules refused but the model gave " + thrown + " for " + lines);
             }
         }
+        assertTrue(passed >= runs / 4, "only " + passed + " of " + runs + " mutated files passed the rules, so the property is barely tested");
     }
 
     private static void mutate(final List<String> lines, final java.util.Random random, final String[] pool)
     {
         final int at = lines.isEmpty() ? 0 : random.nextInt(lines.size());
-        switch (random.nextInt(6))
+        switch (random.nextInt(11))
         {
             case 0 -> { if (!lines.isEmpty()) { lines.remove(at); } }
             case 1 -> { if (!lines.isEmpty()) { lines.add(at, lines.get(at)); } }
             case 2 -> { if (!lines.isEmpty()) { lines.set(at, " " + lines.get(at)); } }
             case 3 -> lines.add(at, "");
             case 4 -> lines.add(at, pool[random.nextInt(pool.length)]);
-            default -> { if (lines.size() > 1) { java.util.Collections.swap(lines, at, random.nextInt(lines.size())); } }
+            case 5 -> { if (lines.size() > 1) { java.util.Collections.swap(lines, at, random.nextInt(lines.size())); } }
+            case 6 -> { if (!lines.isEmpty()) { lines.set(at, lines.get(at) + " "); } }
+            case 7 -> { if (!lines.isEmpty()) { lines.set(at, lines.get(at).replaceFirst("=", "==")); } }
+            case 8 -> { if (!lines.isEmpty()) { lines.set(at, lines.get(at).replaceFirst("\\]\\[", "][][")); } }
+            case 9 -> { if (!lines.isEmpty()) { lines.set(at, lines.get(at).replaceFirst("\\[S", "[S:C")); } }
+            default -> { if (!lines.isEmpty()) { lines.set(at, lines.get(at).replaceFirst(":", ": ")); } }
         }
     }
 
