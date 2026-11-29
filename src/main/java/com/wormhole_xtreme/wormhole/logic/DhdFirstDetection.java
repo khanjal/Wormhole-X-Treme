@@ -349,7 +349,8 @@ public final class DhdFirstDetection
         final DhdShape type = dhdType == null ? null : V3ShapeRegistry.getDhds().get(dhdType);
         if (dhdType != null && type == null)
         {
-            return Outcome.NONE;   // a type that is not loaded is not "any type"
+            // A type that is not loaded is not "any type": refuse, and say why, rather than search wider.
+            return new Outcome(null, "The DHD type \"" + dhdType + "\" is not loaded, so the gate cannot be found from it.");
         }
         final Map<String, DhdShape> dhds = type != null ? Map.of(type.getName(), type) : V3ShapeRegistry.getDhds();
         return detect(button, facing, new Scope(false, null, Map.of(ring.getShapeName(), ring), dhds, new Exact(frame, ringFacing)));

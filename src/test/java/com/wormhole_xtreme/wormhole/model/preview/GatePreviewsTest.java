@@ -5690,6 +5690,25 @@ class GatePreviewsTest
         assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and every one is air again: " + standing);
     }
 
+    /** A ring with lit cells in the chevron material, built and not found, leaves every block as it was. */
+    @Test
+    void aLitRingThatIsNotFoundAfterBuildingIsTakenBackExactly() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Lit");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertFalse(written.isEmpty(), "blocks were placed");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and all of it is air again: " + standing);
+    }
+
     /** What the detector says about ambiguity is kept, not thrown away. */
     @Test
     void anAmbiguityTheDetectorReportsIsCarriedToTheCaller() throws Exception

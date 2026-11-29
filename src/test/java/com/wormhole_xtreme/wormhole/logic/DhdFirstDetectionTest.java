@@ -927,7 +927,9 @@ class DhdFirstDetectionTest
         buildRing(0, 64, 100);
         final java.util.Set<String> frame = new java.util.TreeSet<>();
         frame.add("1,2,3");
-        assertNull(DhdFirstDetection.detectExact(dhdAt(2, 64, 94), BlockFace.NORTH, V3ShapeRegistry.getRings().get("Ring5"), frame,
-            "NoSuchType", BlockFace.NORTH).gate());
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detectExact(dhdAt(2, 64, 94), BlockFace.NORTH,
+            V3ShapeRegistry.getRings().get("Ring5"), frame, "NoSuchType", BlockFace.NORTH);
+        assertNull(outcome.gate());
+        assertTrue(outcome.ambiguity().contains("NoSuchType"), "it says why: " + outcome.ambiguity());
     }
 }
