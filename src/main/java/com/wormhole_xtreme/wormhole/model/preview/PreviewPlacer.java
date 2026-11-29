@@ -71,24 +71,32 @@ final class PreviewPlacer
      */
     private static Placed placeAndFind(final GatePreview preview, final Stargate under, final List<Runnable> undo)
     {
-        final Placed result;
+        boolean kept = false;
         try
         {
             final Block button = build(preview, undo);
-            result = under != null
-                ? ((button == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.REPAIRED, List.of(), under, button))
-                : find(preview, button);
+            final Placed result = (under != null) ? repaired(under, button) : find(preview, button);
+            kept = result.outcome() == Outcome.PLACED || result.outcome() == Outcome.REPAIRED;
+            return result;
         }
-        catch (final RuntimeException | Error broken)
+        catch (final RuntimeException broken)
         {
+            kept = true;   // taken back here, with the failure in flight
             takeBack(undo, broken);
             throw broken;
         }
-        if (result.outcome() != Outcome.PLACED && result.outcome() != Outcome.REPAIRED)
+        finally
         {
-            takeBack(undo, null);
+            if (!kept)
+            {
+                takeBack(undo, null);
+            }
         }
-        return result;
+    }
+
+    private static Placed repaired(final Stargate under, final Block button)
+    {
+        return (button == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.REPAIRED, List.of(), under, button);
     }
 
     /**
