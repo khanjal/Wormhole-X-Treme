@@ -324,6 +324,12 @@ public final class GateInteractionHandler
         final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(player.getUniqueId(), clickedBlock, facing);
         if (outcome == DhdFirstDetection.Outcome.WAIT)
         {
+            // Said only if this click could have been on a version 3 DHD: a version 2 builder's mis-click gets the
+            // version 2 diagnostics, as it always did.
+            if (!DhdFirstDetection.mightBeDhd(clickedBlock, facing))
+            {
+                return new Version3(null, false);
+            }
             player.sendMessage(ChatText.error(Messages.get(player, "gate.design.dhd-wait")));
             return new Version3(null, true);
         }
