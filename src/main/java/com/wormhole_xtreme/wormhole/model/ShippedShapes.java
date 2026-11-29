@@ -34,6 +34,27 @@ final class ShippedShapes
         "MinimalSignDial.shape", "Horizontal.shape", "HorizontalSignDial.shape",
         "Large.shape", "Grand.shape", "Massive.shape");
 
+    /**
+     * The bundled DHD types, kept in {@code shapes/dhd}. Empty until the shipped shapes switch to
+     * version 3 (plan #46, piece 4): then {@code Plain.shape} and {@code Sign.shape}.
+     */
+    static final List<String> DHD_NAMES = List.of();
+
+    /**
+     * Bundled files that stop being shipped at the switch (the three {@code *SignDial} shapes). An
+     * untouched copy is renamed {@code .old}; an edited one is left alone. Empty until the switch.
+     */
+    static final List<String> RETIRED_NAMES = List.of();
+
+    /**
+     * Bundled files that become {@code Version=3} rings at the switch. A copy on a server that is still
+     * a version 2 file, and is not what was shipped, keeps running as a legacy shape. Empty until the switch.
+     */
+    static final List<String> V3_RING_NAMES = List.of();
+
+    /** What the list's lines call a DHD type's file, so it cannot be mistaken for a gate shape of the same name. */
+    static final String DHD_KEY_PREFIX = "dhd/";
+
     /** The list of every shipped version, as {@code <file> <sha-256>} lines. */
     static final String SHIPPED_LIST = "/shapes/shipped-shapes.txt";
 
@@ -72,7 +93,172 @@ final class ShippedShapes
         }
         for (final String name : NAMES)
         {
-            updateOne(directory, name, shipped);
+            updateOne(directory, "gate", "", name, shipped);
+        }
+    }
+
+    /**
+     * Replaces each bundled DHD type the folder holds as some earlier release wrote it, by the same rules
+     * as the gate shapes. Does nothing while {@link #DHD_NAMES} is empty, and never creates the folder.
+     *
+     * @param directory
+     *            the DHD types folder
+     */
+    static void updateUntouchedDhds(final File directory)
+    {
+        updateUntouchedDhds(directory, DHD_NAMES, shippedVersions());
+    }
+
+    /**
+     * The same, against given names and list.
+     *
+     * @param directory
+     *            the DHD types folder
+     * @param names
+     *            the bundled DHD files
+     * @param shipped
+     *            every {@code <key> <sha-256>} line the list holds, a DHD type's key being {@code dhd/<file>}
+     */
+    static void updateUntouchedDhds(final File directory, final List<String> names, final Set<String> shipped)
+    {
+        if (shipped.isEmpty() || !directory.isDirectory())
+        {
+            return;
+        }
+        for (final String name : names)
+        {
+            updateOne(directory, "dhd", DHD_KEY_PREFIX, name, shipped);
+        }
+    }
+
+    /**
+     * Retires the bundled files that are no longer shipped: one the folder holds as some release wrote it
+     * is renamed to {@code .old} (never deleted), one that was edited is left exactly as it is.
+     *
+     * @param directory
+     *            the gate shapes folder
+     */
+    static void retireUntouched(final File directory)
+    {
+        retireUntouched(directory, RETIRED_NAMES, shippedVersions());
+    }
+
+    /**
+     * The same, against given names and list.
+     *
+     * @param directory
+     *            the gate shapes folder
+     * @param retired
+     *            the file names no longer shipped
+     * @param shipped
+     *            every {@code <file> <sha-256>} line the list holds
+     */
+    static void retireUntouched(final File directory, final List<String> retired, final Set<String> shipped)
+    {
+        if (shipped.isEmpty())
+        {
+            return;
+        }
+        for (final String name : retired)
+        {
+            final File file = new File(directory, name);
+            final File backup = new File(directory, name + BACKUP_SUFFIX);
+            if (!file.isFile())
+            {
+                continue;
+            }
+            try
+            {
+                final String onDisk = hash(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+                if (!shipped.contains(name + " " + onDisk))
+                {
+                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
+                        + " is no longer shipped, but it has been edited, so it was left as it is and keeps working.");
+                }
+                else if (backup.isFile())
+                {
+                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
+                        + " is no longer shipped, but " + name + BACKUP_SUFFIX + " is already there, so it was left. "
+                        + "Move that aside and restart to retire it.");
+                }
+                else
+                {
+                    Files.move(file.toPath(), backup.toPath());
+                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
+                        + " is no longer shipped; it is kept as " + name + BACKUP_SUFFIX + ".");
+                }
+            }
+            catch (final IOException e)
+            {
+                WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not retire gate shape " + name, e);
+            }
+        }
+    }
+
+    /**
+     * Which of the shapes that become version 3 rings the folder holds as an edited version 2 file.
+     * Such a copy keeps its name, so the new ring of that name is not installed over it.
+     *
+     * @param directory
+     *            the gate shapes folder
+     * @param ringNames
+     *            the file names that become rings
+     * @return the names of the edited legacy copies, in the order given
+     */
+    static List<String> editedLegacyCopies(final File directory, final List<String> ringNames)
+    {
+        final List<String> found = new java.util.ArrayList<>();
+        for (final String name : ringNames)
+        {
+            final File file = new File(directory, name);
+            if (!file.isFile())
+            {
+                continue;
+            }
+            try
+            {
+                final String text = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+                final String bundled = bundled(name);
+                final boolean legacy = ShapeHeader.read(text.split("\\R", -1)).kind() == ShapeKind.LEGACY;
+                if (legacy && (bundled == null || !hash(text).equals(hash(bundled))))
+                {
+                    found.add(name);
+                }
+            }
+            catch (final IOException | RuntimeException e)
+            {
+                WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, "Could not read gate shape " + name, e);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Says once, at startup, which edited copies are keeping the new ring of their name out.
+     *
+     * @param directory
+     *            the gate shapes folder
+     */
+    static void noteLegacyCopies(final File directory)
+    {
+        noteLegacyCopies(directory, V3_RING_NAMES);
+    }
+
+    /**
+     * The same, for given names.
+     *
+     * @param directory
+     *            the gate shapes folder
+     * @param ringNames
+     *            the file names that become rings
+     */
+    static void noteLegacyCopies(final File directory, final List<String> ringNames)
+    {
+        for (final String name : editedLegacyCopies(directory, ringNames))
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
+                + " is an edited copy that keeps working as a legacy shape, with its DHD built in. "
+                + "Delete or rename it and restart to use this version's " + name + ".");
         }
     }
 
@@ -84,10 +270,12 @@ final class ShippedShapes
      * leaves the old one in place. A {@code .old} that is not itself a shipped version is
      * somebody's own backup, and is never overwritten -- that shape is left for this start.
      */
-    private static void updateOne(final File directory, final String name, final Set<String> shipped)
+    private static void updateOne(final File directory, final String folder, final String keyPrefix, final String name,
+        final Set<String> shipped)
     {
         final File file = new File(directory, name);
-        final String current = bundled(name);
+        final String current = bundled(folder, name);
+        final String key = keyPrefix + name;
         if (!file.isFile() || (current == null))
         {
             return;
@@ -101,13 +289,13 @@ final class ShippedShapes
             {
                 return;
             }
-            if (!shipped.contains(name + " " + onDisk))
+            if (!shipped.contains(key + " " + onDisk))
             {
                 WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
                     + " has been edited, so it was left as it is. Delete it and restart to get this version's.");
                 return;
             }
-            if (backup.isFile() && !shipped.contains(name + " "
+            if (backup.isFile() && !shipped.contains(key + " "
                 + hash(Files.readString(backup.toPath(), StandardCharsets.UTF_8))))
             {
                 WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
@@ -138,7 +326,13 @@ final class ShippedShapes
     /** @return the bundled copy of a shape with LF line endings, or null if the jar lacks it */
     static String bundled(final String name)
     {
-        try (final InputStream is = WormholeXTreme.class.getResourceAsStream("/shapes/gate/" + name))
+        return bundled("gate", name);
+    }
+
+    /** @return the bundled copy of a file in one of the shape folders, LF line endings, or null if the jar lacks it */
+    static String bundled(final String folder, final String name)
+    {
+        try (final InputStream is = WormholeXTreme.class.getResourceAsStream("/shapes/" + folder + "/" + name))
         {
             return (is == null) ? null : normalised(new String(is.readAllBytes(), StandardCharsets.UTF_8));
         }

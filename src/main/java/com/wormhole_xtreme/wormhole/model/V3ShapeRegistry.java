@@ -99,6 +99,7 @@ public final class V3ShapeRegistry
         }
         current = new Snapshot(Collections.unmodifiableMap(newRings), Collections.unmodifiableMap(newDhds));
         com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.forgetMisses();
+        com.wormhole_xtreme.wormhole.permissions.ShapePermissions.declareDhdTypes(newDhds.keySet());
     }
 
     private static File[] shapeFilesIn(final File directory)

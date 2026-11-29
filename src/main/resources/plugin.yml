@@ -51,6 +51,9 @@ permissions:
   wormhole.build.preview.place:
     description: Allow turning a gate preview into a real gate with /wormhole gate preview place.
     default: op
+  wormhole.build.dhd:
+    description: Parent of wormhole.build.dhd.<type>, one per DHD type (plain, sign, ...), each letting a player finish a gate with that DHD. Everyone holds them unless one is set false.
+    default: true
   wormhole.build.mindistance.bypass:
     description: Allow building a gate closer to another than min-gate-distance allows.
     default: op

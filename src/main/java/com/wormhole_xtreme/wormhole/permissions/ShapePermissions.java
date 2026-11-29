@@ -42,7 +42,10 @@ public final class ShapePermissions
      * Words after {@code wormhole.build.} that are nodes already: a shape called "Preview" would
      * otherwise be built by anybody who may preview. Such a shape has no node of its own.
      */
-    private static final Set<String> TAKEN = Set.of("preview", "mindistance");
+    private static final Set<String> TAKEN = Set.of("preview", "mindistance", "dhd");
+
+    /** What a DHD type's build node begins with: {@code wormhole.build.dhd.<type>} (plan #46, decision 10). */
+    static final String DHD_PREFIX = "wormhole.build.dhd.";
 
     /** As {@link #TAKEN}, after {@code wormhole.use.}. */
     private static final Set<String> TAKEN_USE = Set.of("sign", "dialer", "compass");
@@ -74,6 +77,54 @@ public final class ShapePermissions
     public static String useNode(final String shapeName)
     {
         return node(USE_PREFIX, TAKEN_USE, shapeName);
+    }
+
+    /**
+     * The node that lets a player build with a DHD type.
+     *
+     * @param dhdType
+     *            the type's declared name
+     * @return its node, or null if the name leaves nothing to name one by
+     */
+    public static String dhdBuildNode(final String dhdType)
+    {
+        return node(DHD_PREFIX, Set.of(), dhdType);
+    }
+
+    /**
+     * Whether a player may build with a DHD type: yes unless its node is set false, so a server that
+     * does nothing loses nothing. A server that used to withhold {@code wormhole.build.standardsigndial}
+     * to restrict sign gates sets {@code wormhole.build.dhd.sign} false instead.
+     *
+     * @param player
+     *            who is building
+     * @param dhdType
+     *            the type's name
+     * @return false only if the type's node is set and not held
+     */
+    public static boolean mayBuildDhd(final Player player, final String dhdType)
+    {
+        final String node = dhdBuildNode(dhdType);
+        return (node == null) || !player.isPermissionSet(node) || player.hasPermission(node);
+    }
+
+    /**
+     * Declares the nodes of each DHD type to the server, everyone holding them by default.
+     *
+     * @param dhdTypes
+     *            the types now loaded
+     */
+    public static void declareDhdTypes(final Collection<String> dhdTypes)
+    {
+        final PluginManager manager = Optional.ofNullable(Bukkit.getServer()).map(Server::getPluginManager).orElse(null);
+        if (manager == null)
+        {
+            return;
+        }
+        for (final String type : dhdTypes)
+        {
+            declareOne(manager, dhdBuildNode(type), "Allow building a gate with a " + type + " DHD.", PermissionDefault.TRUE);
+        }
     }
 
     /** A shape's name made safe after a prefix, or null as {@link #buildNode} says. */

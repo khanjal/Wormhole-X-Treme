@@ -1,0 +1,9 @@
+Name=FixtureRing
+Version=3
+GateShape=
+
+Layer#1=
+[S][S][S]
+[S][P][S]
+[S][S:EP][S]
+
