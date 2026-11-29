@@ -211,6 +211,11 @@ public class StargateManager
         {
             indexBlockLocation(b, s);
         }
+        // The DHD's own blocks, held apart from the frame (plan #46, piece 2).
+        for (final Location b : s.getDhdBlocks())
+        {
+            indexBlockLocation(b, s);
+        }
         // Index explicit activation-related blocks so player interactions find the gate.
         try
         {
@@ -1426,6 +1431,10 @@ public class StargateManager
         detachFromNetwork(s);
         unindexGateBlocks(s);
         unindexActivationBlocks(s);
+        for (final Location b : s.getDhdBlocks())
+        {
+            unindexBlockLocation(b);
+        }
     }
 
     /**

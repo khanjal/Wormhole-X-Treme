@@ -1,0 +1,213 @@
+package com.wormhole_xtreme.wormhole.model;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+
+import org.bukkit.Location;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.wormhole_xtreme.wormhole.PluginTestSupport;
+import com.wormhole_xtreme.wormhole.WormholeXTreme;
+
+/**
+ * The DHD binding on a gate (plan #46, piece 2): built from the stored blocks, typed, saved as an
+ * optional YAML key, and indexed apart from the frame. Nothing stored moves.
+ */
+class DhdBindingTest
+{
+    @TempDir
+    File tempDir;
+
+    private Server server;
+    private World world;
+
+    @BeforeEach
+    void setUp() throws Exception
+    {
+        PluginTestSupport.install(mock(WormholeXTreme.class));
+        world = mock(World.class);
+        when(world.getName()).thenReturn("gw");
+        when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(call -> block(call.getArgument(0), call.getArgument(1), call.getArgument(2)));
+        server = mock(Server.class);
+        when(server.getWorld(anyString())).thenReturn(world);
+        clearGates();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception
+    {
+        clearGates();
+        PluginTestSupport.remove();
+        PluginTestSupport.forgetAllGates();
+    }
+
+    private static void clearGates()
+    {
+        for (final Stargate s : new ArrayList<>(StargateManager.getAllGates()))
+        {
+            if (s != null)
+            {
+                StargateManager.removeStargate(s);
+            }
+        }
+    }
+
+    private Block block(final int x, final int y, final int z)
+    {
+        final Block b = mock(Block.class);
+        when(b.getX()).thenReturn(x);
+        when(b.getY()).thenReturn(y);
+        when(b.getZ()).thenReturn(z);
+        when(b.getLocation()).thenReturn(new Location(world, x, y, z));
+        when(b.getWorld()).thenReturn(world);
+        return b;
+    }
+
+    private Stargate gate(final String name, final int x)
+    {
+        final Stargate s = new Stargate();
+        s.setGateName(name);
+        s.setGateDialLeverBlock(block(x, 64, 20));
+        s.setGatePlayerTeleportLocation(new Location(world, 65.0, 65.0, 65.0));
+        s.setGateFacing(BlockFace.NORTH);
+        return s;
+    }
+
+    private File gatesDir()
+    {
+        return new File(tempDir, "gates");
+    }
+
+    @Test
+    void aGateWithNoSignIsPlainAndOneWithASignIsSign()
+    {
+        final Stargate plain = gate("plain", 10);
+        assertEquals(DhdTypes.PLAIN, plain.getDhdType());
+        assertEquals(1, plain.getDhds().size());
+        assertEquals(DhdTypes.PLAIN, plain.getDhds().get(0).type());
+        assertSame(plain.getGateDialLeverBlock(), plain.getDhds().get(0).button());
+        assertNull(plain.getDhds().get(0).sign());
+
+        final Stargate sign = gate("sign", 30);
+        sign.setGateSignPowered(true);
+        sign.setGateDialSignBlock(block(31, 64, 20));
+        sign.setGateIrisLeverBlock(block(30, 63, 20));
+        assertEquals(DhdTypes.SIGN, sign.getDhdType());
+        final DhdBinding binding = sign.getDhds().get(0);
+        assertEquals(31, binding.sign().getX());
+        assertEquals(63, binding.irisLever().getY());
+    }
+
+    @Test
+    void aStoredTypeWinsAndClearingItGoesBackToInferring()
+    {
+        final Stargate s = gate("custom", 10);
+        s.setDhdType("Fancy");
+        assertEquals("Fancy", s.getDhdType());
+        assertEquals("Fancy", s.getDhds().get(0).type());
+        s.setDhdType(null);
+        assertEquals(DhdTypes.PLAIN, s.getDhdType());
+    }
+
+    @Test
+    void aGateWithNoDhdIsAllowedAndHasNoBindings()
+    {
+        final Stargate s = new Stargate();
+        s.setGateName("bare");
+        assertTrue(s.getDhds().isEmpty());
+        assertTrue(s.getDhdBlocks().isEmpty());
+    }
+
+    @Test
+    void theDhdBlocksAreHeldApartFromTheFrame()
+    {
+        final Stargate s = gate("apart", 10);
+        s.setGateDialSignBlock(block(11, 64, 20));
+        s.setGateIrisLeverBlock(block(10, 63, 20));
+
+        assertEquals(3, s.getDhdBlocks().size(), "button, sign and iris lever; no holder with no readable block data");
+        assertTrue(s.getGateStructureBlocks().isEmpty(), "the frame list is not touched by the DHD");
+    }
+
+    @Test
+    void registeringAGateIndexesItsDhdBlocksAndRemovingItReleasesThem()
+    {
+        final Stargate s = gate("indexed", 10);
+        s.setGateDialSignBlock(block(11, 64, 20));
+        StargateManager.registerStargate(s);
+
+        assertSame(s, StargateManager.getGateFromBlock(block(10, 64, 20)));
+        assertSame(s, StargateManager.getGateFromBlock(block(11, 64, 20)));
+
+        StargateManager.removeStargate(s);
+        assertNull(StargateManager.getGateFromBlock(block(10, 64, 20)));
+        assertNull(StargateManager.getGateFromBlock(block(11, 64, 20)));
+    }
+
+    @Test
+    void theTypeIsSavedAsAnOptionalKeyAndGateDataIsUnchanged() throws Exception
+    {
+        final Stargate s = gate("typed", 10);
+        final byte[] before = GateSerializer.stargateToBinary(s);
+        s.setDhdType("Fancy");
+        assertArrayEquals(before, GateSerializer.stargateToBinary(s), "GateData does not carry the type, so a 1.14 build reads the gate");
+
+        StargateYamlManager.saveStargate(s, gatesDir());
+        final String yaml = Files.readString(new File(gatesDir(), "typed.yml").toPath(), StandardCharsets.UTF_8);
+        assertTrue(yaml.contains("DhdType: Fancy"), yaml);
+
+        StargateYamlManager.loadStargates(server, gatesDir());
+        assertEquals("Fancy", StargateManager.getStargate("typed").getDhdType());
+    }
+
+    @Test
+    void aFileWithoutTheKeyLoadsAndIsInferred() throws Exception
+    {
+        final Stargate s = gate("old", 10);
+        StargateYamlManager.saveStargate(s, gatesDir());
+        final File file = new File(gatesDir(), "old.yml");
+        final String stripped = Files.readString(file.toPath(), StandardCharsets.UTF_8).replaceAll("(?m)^DhdType:.*\\R", "");
+        assertFalse(stripped.contains("DhdType"));
+        Files.writeString(file.toPath(), stripped, StandardCharsets.UTF_8);
+
+        StargateYamlManager.loadStargates(server, gatesDir());
+
+        final Stargate loaded = StargateManager.getStargate("old");
+        assertNotNull(loaded, "a 1.14 file with no DhdType loads");
+        assertEquals(DhdTypes.PLAIN, loaded.getDhdType());
+        assertEquals(1, loaded.getDhds().size());
+    }
+
+    @Test
+    void anEmptyOrOddKeyIsIgnored()
+    {
+        final Stargate s = gate("odd", 10);
+        StargateYamlManager.applyDhdType(s, "  ");
+        StargateYamlManager.applyDhdType(s, 7);
+        StargateYamlManager.applyDhdType(s, null);
+        assertEquals(DhdTypes.PLAIN, s.getDhdType());
+        StargateYamlManager.applyDhdType(s, " Sign ");
+        assertEquals("Sign", s.getDhdType());
+    }
+}

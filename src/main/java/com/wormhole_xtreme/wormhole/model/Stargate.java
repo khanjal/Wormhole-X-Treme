@@ -1548,6 +1548,68 @@ public class Stargate implements GateIris
         return gateSignPowered;
     }
 
+    /** The DHD type saved for this gate; null for a gate saved before types existed, which is then inferred. */
+    private String gateDhdType;
+
+    /**
+     * @return the stored DHD type, or the one inferred from the sign flag for a gate saved without one
+     */
+    public String getDhdType()
+    {
+        return (gateDhdType != null && !gateDhdType.isEmpty())
+            ? gateDhdType
+            : DhdTypes.inferred(gateSignPowered);
+    }
+
+    /**
+     * @param dhdType
+     *            a type name from the gate's file; null or empty goes back to inferring
+     */
+    public void setDhdType(final String dhdType)
+    {
+        gateDhdType = dhdType;
+    }
+
+    /**
+     * The DHDs bound to this gate, built from the stored blocks (plan #46, "Data model"): the
+     * primary, from the dial lever, dial sign and iris lever. Empty for a gate with no dial lever,
+     * which is allowed (a gate may have no DHD).
+     *
+     * @return a new, read-only list; at most one entry until piece 7
+     */
+    public List<DhdBinding> getDhds()
+    {
+        if (gateDialLeverBlock == null)
+        {
+            return List.of();
+        }
+        return List.of(new DhdBinding(getDhdType(), DhdBinding.holderOf(gateDialLeverBlock),
+            gateDialLeverBlock, gateDialSignBlock, gateIrisLeverBlock));
+    }
+
+    /**
+     * Where the DHDs' own blocks are: holder, button, sign and iris lever. Held apart from
+     * {@link #getGateStructureBlocks()}, which for a gate from a version 2 shape still includes the
+     * pillar, so nothing about ranking or spacing moves; later pieces can take the DHD out of the frame.
+     *
+     * @return the locations; empty with no DHD
+     */
+    public java.util.Set<Location> getDhdBlocks()
+    {
+        final java.util.Set<Location> out = new java.util.LinkedHashSet<>();
+        for (final DhdBinding dhd : getDhds())
+        {
+            for (final Block b : new Block[] {dhd.holder(), dhd.button(), dhd.sign(), dhd.irisLever()})
+            {
+                if (b != null && b.getLocation() != null)
+                {
+                    out.add(b.getLocation());
+                }
+            }
+        }
+        return out;
+    }
+
     /** @return real water or lava standing in this closed gate's opening or woosh, left by older versions */
     public List<Block> strandedLiquid()
     {
