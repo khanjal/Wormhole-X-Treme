@@ -90,8 +90,14 @@ public final class DhdFirstDetection
 
     /** One ring that fits, and what ranks it. */
     private record Placement(RingShape ring, Stargate gate, GateGrid grid, Set<String> frame, boolean exactSpot,
-        long distanceSquared)
+        long distanceSquared, boolean undecided)
     {
+        /** The same placement, marked as one that fits facing either way with nothing to say which. */
+        Placement asUndecided()
+        {
+            return new Placement(ring, gate, grid, frame, exactSpot, distanceSquared, true);
+        }
+
         int frameCount()
         {
             return frame.size();
@@ -323,9 +329,16 @@ public final class DhdFirstDetection
         DhdRateLimit.clock = clock == null ? System::currentTimeMillis : clock;
     }
 
-    /** Forgets every remembered miss, as when the shapes are reloaded. */
+    /** How far the biggest loaded ring reaches, worked out when the shapes load rather than at every block change. */
+    private static volatile int ringReach;
+
+    /**
+     * Forgets every remembered miss, as when the shapes are reloaded, or when a ring is turned on or off (a miss
+     * remembered while a ring was off is not true once it is on), and works out the biggest ring's reach afresh.
+     */
     public static void forgetMisses()
     {
+        ringReach = reachOf(new ArrayList<>(V3ShapeRegistry.getRings().values()));
         DhdNegativeCache.clear();
     }
 
@@ -337,10 +350,12 @@ public final class DhdFirstDetection
      */
     public static void blockChanged(final World world, final int x, final int y, final int z)
     {
+        if (DhdNegativeCache.size() == 0)
+        {
+            return;   // nothing remembered, so nothing to forget, and no work on every block placed or broken
+        }
         // What a search reads reaches as far as the range plus the biggest loaded ring, which may be past the cache's span.
-        final int span = Math.max(DhdNegativeCache.SPAN,
-            DhdRange.MAX + reachOf(new ArrayList<>(V3ShapeRegistry.getRings().values())));
-        DhdNegativeCache.blockChanged(world, x, y, z, span);
+        DhdNegativeCache.blockChanged(world, x, y, z, Math.max(DhdNegativeCache.SPAN, DhdRange.MAX + ringReach));
     }
 
     private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
@@ -404,8 +419,6 @@ public final class DhdFirstDetection
         boolean cut;
         /** The way the clicked button faces, which settles a ring the DHD stands in the plane of. */
         BlockFace buttonFacing;
-        /** Set when a symmetric ring fits both ways and nothing says which. */
-        String undecided;
 
         Search(final World world, final Block clicked, final Block holder, final Stargate existing, final ReadBudget budget)
         {
@@ -459,10 +472,6 @@ public final class DhdFirstDetection
             // A search that was stopped has not seen every ring, so what it found is not the best: refuse rather than bind it.
             return new Outcome(null, "Too many blocks like the ring's frame stand around that DHD to tell which gate you mean; "
                 + "clear the stray ones, or build the gate away from them.");
-        }
-        if (s.undecided != null)
-        {
-            return new Outcome(null, s.undecided);
         }
         return choose(s.world, s.clicked, s.dhd, placements);
     }
@@ -852,7 +861,8 @@ public final class DhdFirstDetection
 
     /**
      * Keeps a placement. A symmetric ring built in the plane of its DHD fits facing either way with the same frame:
-     * the facing the DHD's button faces wins; if neither does, nothing says which way it faces and the search says so.
+     * the facing the DHD's button faces wins; if neither does, the placement is marked undecided, and only if it then
+     * wins the choice between rings is the press refused for it.
      */
     private static void keep(final Search s, final Map<String, Placement> found, final String key, final Placement placement)
     {
@@ -865,10 +875,9 @@ public final class DhdFirstDetection
         {
             found.put(key, placement);
         }
-        else if (held.grid().facing() != s.buttonFacing)
+        else if (!held.undecided() && held.grid().facing() != s.buttonFacing)
         {
-            s.undecided = "The DHD stands in the plane of the ring " + placement.ring().getShapeName()
-                + ", so the ring could face either way; stand the DHD in front of it or behind it.";
+            found.put(key, held.asUndecided());
         }
     }
 
@@ -981,7 +990,7 @@ public final class DhdFirstDetection
         {
             return null;
         }
-        return new Placement(ring, gate, grid, frame, atRingsSpot(ring, grid, s.holder), nearest);
+        return new Placement(ring, gate, grid, frame, atRingsSpot(ring, grid, s.holder), nearest, false);
     }
 
     /** Whether any of the blocks belongs to a gate other than the one being re-read. */
@@ -1157,6 +1166,11 @@ public final class DhdFirstDetection
                 return new Outcome(null, "Two gates are equally near this DHD: " + describe(best) + " and " + describe(other)
                     + ". Build the DHD closer to one, or use /wormhole gate dhd add <gate>.");
             }
+        }
+        if (best.undecided())
+        {
+            return new Outcome(null, "The DHD stands in the plane of the ring " + best.ring().getShapeName()
+                + ", so the ring could face either way; stand the DHD in front of it or behind it.");
         }
         return new Outcome(bind(world, clicked, dhdFacingOf(dhd), dhd, best.gate(), best.ring()), null);
     }
