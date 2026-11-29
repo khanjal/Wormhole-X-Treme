@@ -10,7 +10,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.bukkit.Material;
 
 /**
  * The grammar rules of a {@code Version=3} shape file, checked on the file's text.
@@ -43,40 +42,6 @@ public final class ShapeV3Rules
 
     /** One cell: brackets round something, and nothing nested; the legacy readers' two patterns agree on it. */
     private static final Pattern CELL = Pattern.compile("\\[([^\\[\\]]+)\\]");
-
-    /**
-     * Whether a line is a whole row: cells and nothing else, not even a trailing space. Read with a
-     * loop, not a pattern that recurses once per cell, so a very long row cannot overflow the stack.
-     */
-    private static boolean isRow(final String raw)
-    {
-        final int n = raw.length();
-        if (n == 0 || n > MAX_ROW_CHARS)
-        {
-            return false;
-        }
-        int cells = 0;
-        int i = 0;
-        while (i < n)
-        {
-            if (raw.charAt(i) != '[')
-            {
-                return false;
-            }
-            int j = i + 1;
-            while (j < n && raw.charAt(j) != ']' && raw.charAt(j) != '[')
-            {
-                j++;
-            }
-            if (j >= n || raw.charAt(j) != ']' || j == i + 1)
-            {
-                return false;
-            }
-            cells++;
-            i = j + 1;
-        }
-        return cells <= MAX_ROW_CELLS;
-    }
 
     private static final Pattern LAYER_HEADER = Pattern.compile("Layer#(\\d+)=");
 
@@ -172,7 +137,7 @@ public final class ShapeV3Rules
     {
         final Scan scan = scan(fileLines, new ArrayList<>());
         final Map<Integer, Integer> rows = new LinkedHashMap<>();
-        scan.layerRows.forEach((name, count) -> rows.put(Integer.valueOf(name.substring("Layer#".length())), count));
+        scan.layerRows.forEach((name, count) -> rows.put(Integer.valueOf(name.substring(LAYER_NAME.length())), count));
         return new Expected(rows, scan.width, scan.cells);
     }
 
@@ -536,6 +501,106 @@ public final class ShapeV3Rules
                 closeLayer(scan, layer, row, firstLayerRows, problems);
             }
         }
+
+        /**
+         * Whether a line is a whole row: cells and nothing else, not even a trailing space. Read with a
+         * loop, not a pattern that recurses once per cell, so a very long row cannot overflow the stack.
+         */
+        private static boolean isRow(final String raw)
+        {
+            final int n = raw.length();
+            if (n == 0 || n > MAX_ROW_CHARS)
+            {
+                return false;
+            }
+            int cells = 0;
+            int i = 0;
+            while (i < n)
+            {
+                if (raw.charAt(i) != '[')
+                {
+                    return false;
+                }
+                int j = i + 1;
+                while (j < n && raw.charAt(j) != ']' && raw.charAt(j) != '[')
+                {
+                    j++;
+                }
+                if (j >= n || raw.charAt(j) != ']' || j == i + 1)
+                {
+                    return false;
+                }
+                cells++;
+                i = j + 1;
+            }
+            return cells <= MAX_ROW_CELLS;
+        }
+
+        private static void checkLayerNumber(final String digits, final Set<Integer> numbers, final String at,
+            final List<String> problems)
+        {
+            int number = -1;
+            try
+            {
+                number = Integer.parseInt(digits);
+            }
+            catch (final NumberFormatException e)
+            {
+                // Left at -1: out of range.
+            }
+            if (number < 1 || number > MAX_LAYER)
+            {
+                problems.add(at + ": Layer#" + digits + "= is out of range; layers are numbered 1 to " + MAX_LAYER);
+            }
+            else if (!numbers.add(number))
+            {
+                problems.add(at + ": Layer#" + number + "= appears more than once");
+            }
+        }
+
+        private static int closeLayer(final Scan scan, final String layer, final int rows, final int firstLayerRows,
+            final List<String> problems)
+        {
+            scan.layerRows.put(layer, rows);
+            if (rows == 0)
+            {
+                problems.add(layer + " has no rows of cells");
+                return firstLayerRows;
+            }
+            if (firstLayerRows >= 0 && rows != firstLayerRows)
+            {
+                problems.add(layer + " has " + rows + " rows, the first layer has " + firstLayerRows);
+            }
+            return firstLayerRows < 0 ? rows : firstLayerRows;
+        }
+
+        private static int scanRow(final Scan scan, final String line, final String where, final int width,
+            final int layerNo, final int rowIndex, final List<String> problems)
+        {
+            final Matcher cells = CELL.matcher(line);
+            int count = 0;
+            while (cells.find())
+            {
+                count++;
+                final List<String> markers = markersOf(cells.group(1), where + CELL_WORD + count, problems);
+                for (final String marker : markers)
+                {
+                    scan.counts.merge(marker, 1, Integer::sum);
+                }
+                checkSharing(markers, where + CELL_WORD + count, scan.sharing);
+                final Set<String> tokens = tokensOf(cells.group(1));
+                if (!tokens.isEmpty())
+                {
+                    scan.cells.put(new CellKey(layerNo, rowIndex, count - 1), tokens);
+                }
+            }
+            if (width >= 0 && count != width)
+            {
+                problems.add(where + " has " + count + " cells, expected " + width);
+                return width;
+            }
+            return count;
+        }
     }
 
     /** The legacy layer reader steps over the line that ends a layer, so that line has to say nothing. */
@@ -552,28 +617,6 @@ public final class ShapeV3Rules
         catch (final NumberFormatException e)
         {
             return -1;
-        }
-    }
-
-    private static void checkLayerNumber(final String digits, final Set<Integer> numbers, final String at,
-        final List<String> problems)
-    {
-        int number = -1;
-        try
-        {
-            number = Integer.parseInt(digits);
-        }
-        catch (final NumberFormatException e)
-        {
-            // Left at -1: out of range.
-        }
-        if (number < 1 || number > MAX_LAYER)
-        {
-            problems.add(at + ": Layer#" + digits + "= is out of range; layers are numbered 1 to " + MAX_LAYER);
-        }
-        else if (!numbers.add(number))
-        {
-            problems.add(at + ": Layer#" + number + "= appears more than once");
         }
     }
 
@@ -608,50 +651,6 @@ public final class ShapeV3Rules
         {
             problems.add("GateShape= comes after the first layer; it must come before Layer#1=");
         }
-    }
-
-    private static int closeLayer(final Scan scan, final String layer, final int rows, final int firstLayerRows,
-        final List<String> problems)
-    {
-        scan.layerRows.put(layer, rows);
-        if (rows == 0)
-        {
-            problems.add(layer + " has no rows of cells");
-            return firstLayerRows;
-        }
-        if (firstLayerRows >= 0 && rows != firstLayerRows)
-        {
-            problems.add(layer + " has " + rows + " rows, the first layer has " + firstLayerRows);
-        }
-        return firstLayerRows < 0 ? rows : firstLayerRows;
-    }
-
-    private static int scanRow(final Scan scan, final String line, final String where, final int width,
-        final int layerNo, final int rowIndex, final List<String> problems)
-    {
-        final Matcher cells = CELL.matcher(line);
-        int count = 0;
-        while (cells.find())
-        {
-            count++;
-            final List<String> markers = markersOf(cells.group(1), where + CELL_WORD + count, problems);
-            for (final String marker : markers)
-            {
-                scan.counts.merge(marker, 1, Integer::sum);
-            }
-            checkSharing(markers, where + CELL_WORD + count, scan.sharing);
-            final Set<String> tokens = tokensOf(cells.group(1));
-            if (!tokens.isEmpty())
-            {
-                scan.cells.put(new CellKey(layerNo, rowIndex, count - 1), tokens);
-            }
-        }
-        if (width >= 0 && count != width)
-        {
-            problems.add(where + " has " + count + " cells, expected " + width);
-            return width;
-        }
-        return count;
     }
 
     /**
@@ -752,7 +751,7 @@ public final class ShapeV3Rules
         final java.util.TreeSet<Integer> numbers = new java.util.TreeSet<>();
         for (final String name : scan.layerRows.keySet())
         {
-            final int number = headerNumber(name.substring("Layer#".length()));
+            final int number = headerNumber(name.substring(LAYER_NAME.length()));
             if (number >= 1)
             {
                 numbers.add(number);

@@ -491,7 +491,8 @@ public final class DhdFirstDetection
     /** Blocks in the cube of a radius. */
     private static long cube(final int radius)
     {
-        return (long) Math.pow((2L * radius) + 1, 3);
+        final long side = (2L * radius) + 1;
+        return side * side * side;
     }
 
     private static boolean loaded(final World world, final int x, final int z)
