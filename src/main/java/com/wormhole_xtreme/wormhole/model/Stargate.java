@@ -1551,6 +1551,35 @@ public class Stargate implements GateIris
     /** The DHD type saved for this gate; null for a gate saved before types existed, which is then inferred. */
     private String gateDhdType;
 
+    /** The DHD blocks that were put in the block index, remembered so removal releases exactly these. */
+    private java.util.Set<Location> indexedDhdBlocks = java.util.Set.of();
+
+    /**
+     * @param blocks
+     *            what the manager just indexed for this gate's DHDs
+     */
+    public void setIndexedDhdBlocks(final java.util.Set<Location> blocks)
+    {
+        indexedDhdBlocks = java.util.Set.copyOf(blocks);
+    }
+
+    /**
+     * @return the DHD blocks indexed for this gate, and forgets them: removal releases these, never a
+     *         fresh reading of the world
+     */
+    public java.util.Set<Location> takeIndexedDhdBlocks()
+    {
+        final java.util.Set<Location> taken = indexedDhdBlocks;
+        indexedDhdBlocks = java.util.Set.of();
+        return taken;
+    }
+
+    /** @return the type a file or a detection set, or null if none did and {@link #getDhdType()} infers it */
+    public String getStoredDhdType()
+    {
+        return gateDhdType;
+    }
+
     /**
      * @return the stored DHD type, or the one inferred from the sign flag for a gate saved without one
      */
