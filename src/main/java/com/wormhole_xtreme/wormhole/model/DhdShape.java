@@ -41,6 +41,24 @@ public final class DhdShape
         {
             return position.clone();
         }
+
+        @Override
+        public boolean equals(final Object other)
+        {
+            return other instanceof Marker m && m.layer == layer && java.util.Arrays.equals(m.position, position);
+        }
+
+        @Override
+        public int hashCode()
+        {
+            return (31 * layer) + java.util.Arrays.hashCode(position);
+        }
+
+        @Override
+        public String toString()
+        {
+            return "Marker[layer=" + layer + ", position=" + java.util.Arrays.toString(position) + "]";
+        }
     }
 
     private final String name;
