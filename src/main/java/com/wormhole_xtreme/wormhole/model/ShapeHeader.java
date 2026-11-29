@@ -55,15 +55,15 @@ public record ShapeHeader(int version, ShapeKind kind, String name)
             {
                 type = valueOf(raw, "Type=");
             }
-            else if (name == null && raw.startsWith(NAME) && raw.length() > NAME.length())
+            else if (name == null && raw.startsWith(NAME_KEY) && raw.length() > NAME_KEY.length())
             {
-                name = valueOf(raw, NAME);
+                name = valueOf(raw, NAME_KEY);
             }
         }
         return new ShapeHeader(version, kindOf(version, type), name);
     }
 
-    private static final String NAME = "Name=";
+    private static final String NAME_KEY = "Name=";
 
     /** The longest line the header is read from; a name, a version and a type are short. */
     static final int MAX_HEADER_LINE = 1_024;
