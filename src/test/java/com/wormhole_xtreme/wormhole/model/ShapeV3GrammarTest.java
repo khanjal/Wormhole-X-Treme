@@ -1178,4 +1178,16 @@ class ShapeV3GrammarTest
         assertTrue(V3ShapeRegistry.snapshot().dhds().isEmpty());
         assertEquals(1, V3ShapeRegistry.snapshot().rings().size());
     }
+
+    /** A marker is its layer and the content of its position, not the identity of the array (Sonar java:S6218). */
+    @Test
+    void twoMarkersOfTheSamePlaceAreEqual()
+    {
+        final DhdShape a = new DhdShape(dhd());
+        final DhdShape b = new DhdShape(dhd());
+        assertEquals(a.getActivation(), b.getActivation());
+        assertEquals(a.getActivation().hashCode(), b.getActivation().hashCode());
+        assertTrue(a.getActivation().toString().contains("position=[0, 1, 1]"), a.getActivation().toString());
+        assertFalse(a.getActivation().equals(a.getDialSign().orElseThrow()));
+    }
 }
