@@ -31,6 +31,9 @@ public final class V3ShapeRegistry
 {
     private static final String SHAPE_SUFFIX = ".shape";
 
+    /** The biggest shape file read (the biggest shipped one is under 10 KB). */
+    static final long MAX_FILE_BYTES = 1_048_576L;
+
     /**
      * Everything loaded, as one immutable object.
      *
@@ -121,6 +124,12 @@ public final class V3ShapeRegistry
             if (header.kind() == ShapeKind.RING)
             {
                 final RingShape ring = new RingShape(lines);
+                if (StargateShapeRegistry.isStargateShape(ring.getShapeName()))
+                {
+                    warn(file, "names \"" + ring.getShapeName() + "\", which a version 2 shape already has; it is unavailable, "
+                        + "because a gate stores only a name and could not tell them apart");
+                    return;
+                }
                 register(into, ring, ring.getShapeName(), file);
             }
             else if (header.kind() == ShapeKind.DHD)
@@ -170,6 +179,10 @@ public final class V3ShapeRegistry
 
     private static String[] read(final File file) throws IOException
     {
+        if (file.length() > MAX_FILE_BYTES)
+        {
+            throw new IOException(file.getName() + " is over " + MAX_FILE_BYTES + " bytes; a shape file is far smaller");
+        }
         return Files.readAllLines(file.toPath(), StandardCharsets.UTF_8).toArray(new String[0]);
     }
 }

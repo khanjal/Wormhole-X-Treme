@@ -84,7 +84,7 @@ public final class ShapeV3Rules
     private static final List<String> DHD_MARKERS = List.of("A", "D", "IA", "RA", "RD", "RS");
 
     /** Markers that belong to the ring, and so may not appear in a DHD type. */
-    private static final List<String> RING_MARKERS = List.of("EP", "EM", "N", "P", "L", "W", "DHD");
+    private static final List<String> RING_MARKERS = List.of("EP", "EM", "N", "P", "L", "W", "C", "DHD");
 
     /** Of the DHD's markers, the three that name a block something hangs from. */
     private static final Set<String> HOLDER_MARKERS = Set.of("A", "D", "IA");
@@ -442,6 +442,14 @@ public final class ShapeV3Rules
             problems.add("the file has " + fileLines.length + " lines; at most " + MAX_LINES + " are read");
             return problems;
         }
+        for (final String line : fileLines)
+        {
+            if (line.length() > MAX_ROW_CHARS)
+            {
+                problems.add("a line has " + line.length() + " characters; at most " + MAX_ROW_CHARS + " are read");
+                return problems;
+            }
+        }
         if (fileLines.length > 0 && fileLines[0].startsWith("\uFEFF"))
         {
             problems.add("the file starts with a byte order mark; save it as UTF-8 without one");
@@ -450,7 +458,6 @@ public final class ShapeV3Rules
         {
             problems.add("no Name= line");
         }
-        checkKeyCase(fileLines, problems);
         checkNameLines(fileLines, problems);
         checkSettings(fileLines, header.kind(), problems);
         final Scan scan = scan(fileLines, problems);
@@ -458,6 +465,7 @@ public final class ShapeV3Rules
         {
             problems.add("no Layer#N= with rows of cells");
         }
+        checkLayerGaps(scan, problems);
         if (header.kind() == ShapeKind.RING)
         {
             checkGateShapeLine(fileLines, problems);
@@ -627,33 +635,6 @@ public final class ShapeV3Rules
         }
     }
 
-    /** Keys a version 3 header reads, which like every key in a shape file are case-sensitive. */
-    private static final List<String> HEADER_KEYS = List.of("Name", "Version", "Type", "RANGE", "GateShape");
-
-    private static void checkKeyCase(final String[] fileLines, final List<String> problems)
-    {
-        for (final String raw : fileLines)
-        {
-            if (raw.startsWith("#") || raw.trim().startsWith("["))
-            {
-                continue;
-            }
-            final String setting = Stargate3DShape.normaliseSetting(raw);
-            final int eq = setting.indexOf('=');
-            if (eq > 0)
-            {
-                final String key = setting.substring(0, eq);
-                for (final String known : HEADER_KEYS)
-                {
-                    if (known.equalsIgnoreCase(key) && !known.equals(key))
-                    {
-                        problems.add("\"" + key + "=\" is not read: keys are case-sensitive, write " + known + "=");
-                    }
-                }
-            }
-        }
-    }
-
     /** One {@code Name=} line, and no other line that merely contains the text (the legacy reader would take it). */
     private static void checkNameLines(final String[] fileLines, final List<String> problems)
     {
@@ -733,11 +714,11 @@ public final class ShapeV3Rules
             final String value = setting.substring(eq + 1);
             if (!known.contains(key))
             {
-                if (known.stream().noneMatch(k -> k.equalsIgnoreCase(key)))
-                {
-                    problems.add("unknown setting \"" + key + "=\" in a " + (kind == ShapeKind.RING ? "ring" : "DHD type")
+                final String spelt = known.stream().filter(k -> k.equalsIgnoreCase(key)).findFirst().orElse(null);
+                problems.add(spelt != null
+                    ? "\"" + key + "=\" is not read: keys are case-sensitive, write " + spelt + "="
+                    : "unknown setting \"" + key + "=\" in a " + (kind == ShapeKind.RING ? "ring" : "DHD type")
                         + " (known: " + new java.util.TreeSet<>(known) + ")");
-                }
                 continue;
             }
             seen.merge(key, 1, Integer::sum);
@@ -767,9 +748,9 @@ public final class ShapeV3Rules
         }
         else if (MATERIAL_KEYS.contains(key))
         {
-            if (StargateShape.parseMaterialName(value) == null)
+            if (!isPlaceable(StargateShape.parseMaterialName(value)))
             {
-                problems.add(key + "= names no material this server knows (\"" + value + "\"); write the plain name, such as OBSIDIAN");
+                problems.add(key + "= names no block this server knows (\"" + value + "\"); write the plain name of a block, such as OBSIDIAN");
             }
         }
         else if ("SOUND_SCALE".equals(key))
@@ -782,9 +763,10 @@ public final class ShapeV3Rules
         }
         else if ("USE_COST".equals(key))
         {
-            if (StargateShape.parseCost(value) == null)
+            final Double cost = StargateShape.parseCost(value);
+            if (cost == null || !Double.isFinite(cost) || cost > MAX_COST)
             {
-                problems.add("USE_COST= must be a plain amount from 0 up, not \"" + value + "\"");
+                problems.add("USE_COST= must be a plain amount from 0 to " + (long) MAX_COST + ", not \"" + value + "\"");
             }
         }
         else if ("REDSTONE_ACTIVATED".equals(key))
@@ -794,9 +776,29 @@ public final class ShapeV3Rules
                 problems.add("REDSTONE_ACTIVATED= must be TRUE or FALSE, not \"" + value + "\"");
             }
         }
-        else if ("MATERIAL_GROUPS".equals(key) && value.isBlank())
+        else if ("MATERIAL_GROUPS".equals(key) && java.util.Arrays.stream(value.split(",")).allMatch(g -> g.trim().isEmpty()))
         {
             problems.add("MATERIAL_GROUPS= names no group");
+        }
+    }
+
+    /** The largest {@code USE_COST=} (a proposal). */
+    public static final double MAX_COST = 1_000_000_000.0;
+
+    /** A block a gate can be built of: not legacy, and a block at all (the plain names of this server's own materials). */
+    private static boolean isPlaceable(final Material material)
+    {
+        if (material == null)
+        {
+            return false;
+        }
+        try
+        {
+            return !material.isLegacy() && material.isBlock();
+        }
+        catch (final RuntimeException | LinkageError unreadable)
+        {
+            return !material.name().startsWith("LEGACY_");
         }
     }
 
@@ -992,6 +994,28 @@ public final class ShapeV3Rules
         catch (final RuntimeException | StackOverflowError e)
         {
             problems.add("the ring cannot be read: " + e.getMessage());
+        }
+    }
+
+    /** Layers are numbered 1 to n with none missing, in a DHD type as in a ring. */
+    private static void checkLayerGaps(final Scan scan, final List<String> problems)
+    {
+        final java.util.TreeSet<Integer> numbers = new java.util.TreeSet<>();
+        for (final String name : scan.layerRows.keySet())
+        {
+            final int number = headerNumber(name.substring("Layer#".length()));
+            if (number >= 1)
+            {
+                numbers.add(number);
+            }
+        }
+        for (int expected = 1; !numbers.isEmpty() && expected < numbers.last(); expected++)
+        {
+            if (!numbers.contains(expected))
+            {
+                problems.add("Layer#" + expected + " is missing: layers run from 1 to " + numbers.last() + " with none skipped");
+                return;
+            }
         }
     }
 
