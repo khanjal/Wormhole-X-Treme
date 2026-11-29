@@ -45,6 +45,13 @@ public record DhdBinding(String type, Block holder, Block button, Block sign, Bl
             {
                 return null;
             }
+            // Only what a DHD's button can be: another directional block (a chest, a furnace) that has
+            // since taken its place would give a holder that is nothing of ours.
+            final org.bukkit.Material type = button.getType();
+            if (type == null || !(com.wormhole_xtreme.wormhole.utils.MaterialUtils.isButton(type) || type == org.bukkit.Material.LEVER))
+            {
+                return null;
+            }
             final BlockData data = button.getBlockData();
             if (data instanceof FaceAttachable attachable
                 && attachable.getAttachedFace() != FaceAttachable.AttachedFace.WALL)
