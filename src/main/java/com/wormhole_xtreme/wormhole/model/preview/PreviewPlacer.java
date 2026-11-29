@@ -69,24 +69,34 @@ final class PreviewPlacer
         }
         com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome found = null;
         Stargate gate = null;
-        if (button != null && preview.shape() instanceof RingShape ringShape)
+        try
         {
-            found = GatePreviews.ringDetector.find(button, preview.grid().facing(), ringShape, frameOf(preview),
-                preview.dhdType(), preview.grid().facing());
-            gate = found.gate();
-        }
-        else if (button != null)
-        {
-            gate = GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
-        }
-        if (gate == null && undo != null)
-        {
-            // A ring that was built and not found is put back as it was, not left standing as stray blocks.
-            undo.forEach(Runnable::run);
-            if (found != null && found.ambiguity() != null)
+            if (button != null && preview.shape() instanceof RingShape ringShape)
             {
-                return new Placed(Outcome.NOT_FOUND, List.of(found.ambiguity()), null, null);
+                found = GatePreviews.ringDetector.find(button, preview.grid().facing(), ringShape, frameOf(preview),
+                    preview.dhdType(), preview.grid().facing());
+                gate = found.gate();
             }
+            else if (button != null)
+            {
+                gate = GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
+            }
+        }
+        finally
+        {
+            if (gate == null && undo != null)
+            {
+                // A ring that was built and not found, or whose search threw, is put back as it was, last block
+                // first, not left standing as stray blocks.
+                for (int i = undo.size() - 1; i >= 0; i--)
+                {
+                    undo.get(i).run();
+                }
+            }
+        }
+        if (gate == null && found != null && found.ambiguity() != null)
+        {
+            return new Placed(Outcome.NOT_FOUND, List.of(found.ambiguity()), null, null);
         }
         return (gate == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.PLACED, List.of(), gate, button);
     }
@@ -188,7 +198,13 @@ final class PreviewPlacer
                 if (undo != null)
                 {
                     final BlockData before = block.getBlockData();
-                    undo.add(() -> block.setBlockData(before, false));
+                    undo.add(() ->
+                    {
+                        // CoreProtect was told of the placement, so it is told of the removal and of what stands again.
+                        CoreProtectLog.removed(CoreProtectLog.PLUGIN_USER, block);
+                        block.setBlockData(before, false);
+                        CoreProtectLog.placing(CoreProtectLog.PLUGIN_USER, block, before.getMaterial(), before);
+                    });
                 }
                 CoreProtectLog.placing(CoreProtectLog.PLUGIN_USER, block, data.getMaterial(), data);
                 block.setBlockData(data, false);

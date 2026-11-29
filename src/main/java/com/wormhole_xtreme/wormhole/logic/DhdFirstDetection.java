@@ -334,6 +334,10 @@ public final class DhdFirstDetection
         final String dhdType, final BlockFace ringFacing)
     {
         final DhdShape type = dhdType == null ? null : V3ShapeRegistry.getDhds().get(dhdType);
+        if (dhdType != null && type == null)
+        {
+            return Outcome.NONE;   // a type that is not loaded is not "any type"
+        }
         final Map<String, DhdShape> dhds = type != null ? Map.of(type.getName(), type) : V3ShapeRegistry.getDhds();
         return detect(button, facing, false, null, Map.of(ring.getShapeName(), ring), dhds, frame, ringFacing);
     }

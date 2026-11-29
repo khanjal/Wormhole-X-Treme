@@ -421,7 +421,7 @@ public final class GateConsoleCommands
             case NOT_LOADED -> Messages.get(sender, "gate.build.not-loaded");
             case OUTSIDE_BORDER -> Messages.get(sender, "gate.build.outside-border");
             case IN_THE_WAY -> Messages.get(sender, "gate.build.in-the-way", ChatText.bad(String.join(", ", placed.inTheWay())));
-            case NOT_FOUND -> Messages.get(sender, "gate.build.not-found");
+            case NOT_FOUND -> placed.inTheWay().isEmpty() ? Messages.get(sender, "gate.build.not-found") : placed.inTheWay().get(0);
             default -> Messages.get(sender, "gate.build.not-placed", placed.outcome());
         };
     }

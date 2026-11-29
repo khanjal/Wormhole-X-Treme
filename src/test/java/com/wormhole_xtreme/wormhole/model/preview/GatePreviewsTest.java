@@ -5451,6 +5451,16 @@ class GatePreviewsTest
         "Layer#2=", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "",
         "Layer#3=", "[S][S][S][S][S]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", ""};
 
+    /** Lit cells ([S:L#n]) built in the chevron material the ring pins. */
+    private static final String[] E2E_LIT = {
+        "Name=Lit", "Version=3", "CHEVRON_MATERIAL=REDSTONE_LAMP", "GateShape=", "",
+        "Layer#1=", "[S][S:L#1][S][S:L#2][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""};
+
+    /** A ring that says its DHD stands at a corner of its own plane, so either facing sees the DHD beside it. */
+    private static final String[] E2E_ROUND = {
+        "Name=Round", "Version=3", "GateShape=", "",
+        "Layer#1=", "[I:DHD][S][S][S][I]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[I][S][S:EP][S][I]", ""};
+
     private static final String[] E2E_PLAIN = {"Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"};
 
     private static final String[] E2E_SIGN = {"Name=Sign", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"};
@@ -5463,11 +5473,14 @@ class GatePreviewsTest
         org.junit.jupiter.api.Assertions.assertTrue(rings.mkdirs() && dhds.mkdirs());
         java.nio.file.Files.write(new java.io.File(rings, "Ring5.shape").toPath(), List.of(E2E_RING));
         java.nio.file.Files.write(new java.io.File(rings, "Deep.shape").toPath(), List.of(E2E_DEEP));
+        java.nio.file.Files.write(new java.io.File(rings, "Lit.shape").toPath(), List.of(E2E_LIT));
+        java.nio.file.Files.write(new java.io.File(rings, "Round.shape").toPath(), List.of(E2E_ROUND));
         java.nio.file.Files.write(new java.io.File(dhds, "Plain.shape").toPath(), List.of(E2E_PLAIN));
         java.nio.file.Files.write(new java.io.File(dhds, "Sign.shape").toPath(), List.of(E2E_SIGN));
         com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, dhds);
         final Switch wall = mock(Switch.class);
         when(wall.getAttachedFace()).thenReturn(FaceAttachable.AttachedFace.WALL);
+        when(wall.getFaces()).thenReturn(Set.of(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST));
         data.put(Material.STONE_BUTTON, wall);
         // A search reads tens of thousands of blocks, and a Mockito mock for each is far too slow: these tests
         // read the world through light blocks that answer from the same map.
@@ -5547,7 +5560,12 @@ class GatePreviewsTest
         obsidianFramesAreFindable();
         loadVersionThree();
         final World light = lightWorld();
-        for (final String ringName : new String[] {"Ring5", "Deep"})
+        final Switch wall = (Switch) data.get(Material.STONE_BUTTON);
+        final org.bukkit.block.data.type.WallSign signData = mock(org.bukkit.block.data.type.WallSign.class);
+        when(signData.getFaces()).thenReturn(Set.of(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST));
+        data.put(GateBlueprint.Palette.of(com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5"), null).sign(),
+            signData);
+        for (final String ringName : new String[] {"Ring5", "Deep", "Lit"})
         {
             for (final String dhdName : new String[] {"Plain", "Sign"})
             {
@@ -5567,8 +5585,89 @@ class GatePreviewsTest
                     assertEquals(ringName, placed.gate().getGateShapeName(), what);
                     assertEquals(GateBlueprint.of(ring, at.ring()).stream().filter(c -> c.part() == Part.FRAME || c.part() == Part.CHEVRON).count(),
                         placed.gate().getGateStructureBlocks().size(), what + ": the whole frame, every layer");
+                    // The button, and a sign DHD's sign, are turned to face the way the ring does: the proxy world does
+                    // not read facing back, so the data they were given is checked.
+                    verify(wall, Mockito.atLeastOnce()).setFacing(at.ring().facing());
+                    if ("Sign".equals(dhdName))
+                    {
+                        verify(signData, Mockito.atLeastOnce()).setFacing(at.ring().facing());
+                    }
+                    if ("Lit".equals(ringName))
+                    {
+                        assertTrue(standing.containsValue(Material.REDSTONE_LAMP), what + ": the lit cells were built as chevrons");
+                    }
                 }
             }
+        }
+    }
+
+    /** A ring whose DHD stands in its own plane faces the way it was placed, which no frame can tell. */
+    @Test
+    void aDhdInTheRingsOwnPlaneFindsTheFacingTheRingWasPlacedWith() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Round");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final World light = lightWorld();
+        for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST})
+        {
+            standing.clear();
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
+            final GatePreviews.Placed placed = GatePreviews.placeRingAt(light, ring, dhd, null, at);
+            assertEquals(GatePreviews.Outcome.PLACED, placed.outcome(), looking.toString());
+            assertEquals(at.ring().facing(), placed.gate().getGateFacing(), looking.toString());
+        }
+    }
+
+    /** A detector that throws leaves nothing behind. */
+    @Test
+    void aSearchThatThrowsStillPutsTheRingBack() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+        {
+            throw new IllegalStateException("the search broke");
+        };
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(world, ring, dhd, null, at));
+
+        assertFalse(written.isEmpty());
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "every block is air again: " + standing);
+    }
+
+    /** What was placed and taken back is told to CoreProtect as a removal, and what stood there as a placement. */
+    @Test
+    void takingTheRingBackIsLoggedToCoreProtect() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        ConfigTestSupport.set(ConfigKeys.COREPROTECT_ENABLED, true);
+        final List<String> logged = new ArrayList<>();
+        com.wormhole_xtreme.wormhole.plugin.CoreProtectLog.setSinkForTest(
+            (placed, user, at, type, blockData) -> logged.add((placed ? "placed " : "removed ") + type));
+        try
+        {
+            final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+            final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+            GatePreviews.placeRingAt(lightWorld(), ring, dhd, null, at);
+
+            final long removedCount = logged.stream().filter(l -> l.startsWith("removed")).count();
+            assertEquals(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size(), removedCount,
+                "every block that was placed is logged as removed: " + logged);
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.plugin.CoreProtectLog.setSinkForTest(null);
         }
     }
 

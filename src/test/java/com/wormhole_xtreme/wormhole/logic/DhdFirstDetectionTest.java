@@ -919,4 +919,15 @@ class DhdFirstDetectionTest
         assertNotNull(outcome.gate(), "the pruning accepts what StargateHelper.cellMatches accepts: " + outcome.ambiguity());
         assertEquals(16, outcome.gate().getGateStructureBlocks().size());
     }
+
+    @Test
+    void anUnknownDhdTypeIsRefusedNotTakenForAnyType() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final java.util.Set<String> frame = new java.util.TreeSet<>();
+        frame.add("1,2,3");
+        assertNull(DhdFirstDetection.detectExact(dhdAt(2, 64, 94), BlockFace.NORTH, V3ShapeRegistry.getRings().get("Ring5"), frame,
+            "NoSuchType", BlockFace.NORTH).gate());
+    }
 }
