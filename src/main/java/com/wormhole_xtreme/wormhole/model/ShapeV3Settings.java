@@ -132,7 +132,7 @@ final class ShapeV3Settings
     /** Whether a line is neither a comment, blank, a row, a layer header nor the grid line. */
     private static boolean isSettingLine(final String bare)
     {
-        return !(bare.startsWith("#") || bare.isBlank() || bare.trim().startsWith("[")
+        return !(bare.startsWith("#") || bare.trim().isEmpty() || bare.trim().startsWith("[")
             || bare.startsWith(ShapeV3Rules.LAYER_PREFIX) || bare.equals(GATE_SHAPE_LINE));
     }
 
