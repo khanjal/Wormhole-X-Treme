@@ -70,4 +70,12 @@ class DhdIntentTest
 
         assertFalse(DhdIntent.active(id));
     }
+
+    @Test
+    void aPlayerWithNoIdIsNeverArmedAndNothingThrows()
+    {
+        DhdIntent.arm(null);
+        DhdIntent.clear(null);
+        assertFalse(DhdIntent.active(null));
+    }
 }

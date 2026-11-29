@@ -29,6 +29,10 @@ public final class DhdIntent
      */
     public static void arm(final UUID player)
     {
+        if (player == null)
+        {
+            return;
+        }
         ARMED.put(player, clock.getAsLong() + TTL_MS);
     }
 
@@ -39,6 +43,10 @@ public final class DhdIntent
      */
     public static boolean active(final UUID player)
     {
+        if (player == null)
+        {
+            return false;
+        }
         final Long until = ARMED.get(player);
         if (until == null)
         {
@@ -58,6 +66,10 @@ public final class DhdIntent
      */
     public static void clear(final UUID player)
     {
+        if (player == null)
+        {
+            return;
+        }
         ARMED.remove(player);
     }
 }
