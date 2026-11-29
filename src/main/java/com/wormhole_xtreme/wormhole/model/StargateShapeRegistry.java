@@ -301,6 +301,7 @@ public final class StargateShapeRegistry
     {
         migrateLegacyShapeFolder(legacyShapeDirectory(), shapeDirectory());
         loadShapes(shapeDirectory());
+        loadV3Shapes();
     }
 
     /**
@@ -399,6 +400,15 @@ public final class StargateShapeRegistry
         rebuildKnownStructureMaterials();
         ShapePermissions.declare(getStargateShapes().keySet());
         reportShapesWithoutMaterialGroup();
+    }
+
+    /**
+     * Loads the version 3 rings and DHD types beside the gate shapes. Done from the startup entry
+     * point only, not from {@link #loadShapes(File)}, which tests point at a folder of their own.
+     */
+    private static void loadV3Shapes()
+    {
+        V3ShapeRegistry.loadAll();
     }
 
     /**

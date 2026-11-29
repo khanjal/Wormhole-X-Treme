@@ -64,6 +64,35 @@ public record GateGrid(int ox, int oy, int oz, BlockFace facing, BlockFace right
     }
 
     /**
+     * The grid in which one marker's cell is at a given block, whatever shape the marker belongs to:
+     * the {@code :A} of a DHD type, or the reference cell of a ring (plan #46, piece 3).
+     *
+     * @param layerIdx
+     *            the marker's 1-based layer
+     * @param pos
+     *            the marker's position in its layer ({@code {0, row, column}})
+     * @param wx
+     *            the world x the marker's cell is at
+     * @param wy
+     *            the world y
+     * @param wz
+     *            the world z
+     * @param facing
+     *            the way the layers increase
+     * @return the grid
+     */
+    public static GateGrid fromMarker(final int layerIdx, final int[] pos, final int wx, final int wy,
+        final int wz, final BlockFace facing)
+    {
+        final BlockFace right = WorldUtils.getPerpendicularRightDirection(facing);
+        return new GateGrid(
+            wx - ((layerIdx - 1) * facing.getModX()) - (pos[2] * right.getModX()),
+            wy - pos[1],
+            wz - ((layerIdx - 1) * facing.getModZ()) - (pos[2] * right.getModZ()),
+            facing, right);
+    }
+
+    /**
      * @param layerIdx
      *            the 1-based layer
      * @param col

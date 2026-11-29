@@ -1,0 +1,462 @@
+package com.wormhole_xtreme.wormhole.logic;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Sign;
+import org.bukkit.block.sign.Side;
+import org.bukkit.block.sign.SignSide;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.wormhole_xtreme.wormhole.PluginTestSupport;
+import com.wormhole_xtreme.wormhole.WormholeXTreme;
+import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
+import com.wormhole_xtreme.wormhole.model.Stargate;
+import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
+import com.wormhole_xtreme.wormhole.model.StargateManager;
+import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
+import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
+import com.wormhole_xtreme.wormhole.utils.WorldUtils;
+
+/**
+ * DHD-first detection (plan #46, piece 3): a ring found from its DHD, wherever the DHD stands within
+ * range, with the legacy path untouched.
+ *
+ * <p>The world is a map from coordinate to material, as in {@code GateDetectionTest}; anything not
+ * placed is air. Rings face NORTH (layers grow toward smaller z), so "in front" is smaller z.
+ */
+class DhdFirstDetectionTest
+{
+    private static final String[] RING = {
+        "Name=Ring5", "Version=3", "GateShape=", "",
+        "Layer#1=",
+        "[S][S][S][S][S]",
+        "[S][P][P][P][S]",
+        "[S][P][P][P][S]",
+        "[S][P][P][P][S]",
+        "[S][S][S:EP][S][S]", "",
+        "Layer#2=",
+        "[I][I][I][I][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I][I][I][I]", ""};
+
+    private static final String[] PLAIN = {"Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"};
+
+    private static final String[] SIGN = {"Name=SignDhd", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"};
+
+    @TempDir
+    File tempDir;
+
+    private final Map<String, Material> placed = new HashMap<>();
+    private final AtomicInteger reads = new AtomicInteger();
+    private World world;
+    private Object paletteBefore;
+
+    @BeforeEach
+    void setUp() throws Exception
+    {
+        PluginTestSupport.install(mock(WormholeXTreme.class));
+        MaterialGroupRegistry.load(null);
+        placed.clear();
+        reads.set(0);
+        world = mock(World.class);
+        when(world.getName()).thenReturn("test");
+        when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv -> {
+            reads.incrementAndGet();
+            return blockAt(inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class),
+                inv.getArgument(2, Integer.class));
+        });
+        for (final Stargate s : new ArrayList<>(StargateManager.getAllGates()))
+        {
+            if (s != null)
+            {
+                StargateManager.removeStargate(s);
+            }
+        }
+        V3ShapeRegistry.clear();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception
+    {
+        for (final Stargate s : new ArrayList<>(StargateManager.getAllGates()))
+        {
+            if (s != null)
+            {
+                StargateManager.removeStargate(s);
+            }
+        }
+        V3ShapeRegistry.clear();
+        PluginTestSupport.forgetAllGates();
+    }
+
+    private static String key(final int x, final int y, final int z)
+    {
+        return x + "," + y + "," + z;
+    }
+
+    /** Signs' states by coordinate; the proxy hands one back for getState. */
+    private final Map<String, org.bukkit.block.BlockState> states = new HashMap<>();
+
+    /**
+     * A block that reads its material out of the map. A proxy rather than a mock: a search reads tens of
+     * thousands of blocks, and a mock each would fill the heap.
+     */
+    private Block blockAt(final int x, final int y, final int z)
+    {
+        return (Block) java.lang.reflect.Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[] {Block.class},
+            (proxy, method, args) -> switch (method.getName())
+            {
+                case "getX" -> x;
+                case "getY" -> y;
+                case "getZ" -> z;
+                case "getWorld" -> world;
+                case "getLocation" -> new Location(world, x, y, z);
+                case "getType" -> placed.getOrDefault(key(x, y, z), Material.AIR);
+                case "getState" -> states.get(key(x, y, z));
+                case "getRelative" -> {
+                    final BlockFace face = (BlockFace) args[0];
+                    yield world.getBlockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
+                }
+                case "hashCode" -> key(x, y, z).hashCode();
+                case "equals" -> args[0] instanceof Block o && o.getX() == x && o.getY() == y && o.getZ() == z;
+                case "toString" -> "Block{" + key(x, y, z) + "}";
+                default -> null;
+            });
+    }
+
+    private void load(final String[] ring, final String[]... dhds) throws Exception
+    {
+        final File rings = new File(tempDir, "gate");
+        final File dhdDir = new File(tempDir, "dhd");
+        assertTrue(rings.mkdirs() || rings.isDirectory());
+        assertTrue(dhdDir.mkdirs() || dhdDir.isDirectory());
+        if (ring != null)
+        {
+            Files.write(new File(rings, "Ring.shape").toPath(), List.of(ring));
+        }
+        for (final String[] d : dhds)
+        {
+            Files.write(new File(dhdDir, d[0].substring(5) + ".shape").toPath(), List.of(d));
+        }
+        V3ShapeRegistry.load(rings, dhdDir);
+    }
+
+    /** Builds the 5x5 ring facing NORTH with its bottom-left (from the front, bottom-right) corner column at x. */
+    private void buildRing(final int x, final int y, final int z)
+    {
+        final GateGrid g = new GateGrid(x, y, z, BlockFace.NORTH, WorldUtils.getPerpendicularRightDirection(BlockFace.NORTH));
+        for (int row = 0; row < 5; row++)
+        {
+            for (int col = 0; col < 5; col++)
+            {
+                final boolean edge = row == 0 || row == 4 || col == 0 || col == 4;
+                if (edge)
+                {
+                    placed.put(key(g.x(1, col), g.y(row), g.z(1, col)), Material.OBSIDIAN);
+                }
+            }
+        }
+    }
+
+    /** Puts a stone holder at a spot and returns the button block in front of it (smaller z). */
+    private Block dhdAt(final int x, final int y, final int z)
+    {
+        placed.put(key(x, y, z), Material.STONE);
+        return blockAt(x, y, z - 1);
+    }
+
+
+    // ---- found ----------------------------------------------------------------------------
+
+    @Test
+    void aRingIsFoundFromADhdStandingAFewBlocksInFront() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), outcome.ambiguity());
+        assertEquals("Ring5", outcome.gate().getGateShapeName());
+        assertEquals("Plain", outcome.gate().getDhdType());
+        assertEquals(16, outcome.gate().getGateStructureBlocks().size());
+        assertEquals(9, outcome.gate().getGatePortalBlocks().size());
+        assertEquals(1, outcome.gate().getDhds().size());
+    }
+
+    @Test
+    void theSameDhdWorksAtAnyDistanceWithinRangeAndOnEitherSide() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        for (final int[] at : new int[][] {{2, 64, 98}, {2, 64, 90}, {-8, 64, 95}, {12, 64, 96}, {2, 66, 92}})
+        {
+            assertNotNull(DhdFirstDetection.detect(dhdAt(at[0], at[1], at[2]), BlockFace.NORTH, false).gate(),
+                "a DHD at " + java.util.Arrays.toString(at));
+        }
+    }
+
+    @Test
+    void aSignDhdWithItsSignHungIsBoundAsSign() throws Exception
+    {
+        load(RING, PLAIN, SIGN);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 64, 94), Material.STONE);       // the holder of A
+        placed.put(key(2, 65, 94), Material.STONE);       // the holder of D, above it
+        placed.put(key(2, 65, 93), Material.OAK_WALL_SIGN);
+        final Sign state = mock(Sign.class);
+        final SignSide side = mock(SignSide.class);
+        when(side.getLine(anyInt())).thenReturn("");
+        when(state.getSide(Side.FRONT)).thenReturn(side);
+        states.put(key(2, 65, 93), state);
+
+        final Stargate gate = DhdFirstDetection.detect(blockAt(2, 64, 93), BlockFace.NORTH, false).gate();
+
+        assertNotNull(gate);
+        assertEquals("SignDhd", gate.getDhdType());
+        assertTrue(gate.isGateSignPowered());
+        assertEquals(65, gate.getGateDialSignBlock().getY());
+        assertEquals(93, gate.getGateDialSignBlock().getZ());
+    }
+
+    @Test
+    void aSignDhdWithNoSignIsPlain() throws Exception
+    {
+        load(RING, PLAIN, SIGN);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 65, 94), Material.STONE);
+
+        final Stargate gate = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate();
+
+        assertNotNull(gate);
+        assertEquals("Plain", gate.getDhdType());
+        assertFalse(gate.isGateSignPowered());
+    }
+
+    // ---- not found ------------------------------------------------------------------------
+
+    @Test
+    void aDhdOutOfRangeFindsNothing() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 100 - 30), BlockFace.NORTH, false).gate());
+        assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 100 - 14), BlockFace.NORTH, false).gate(),
+            "13 blocks from the nearest frame block is past the default range of 12");
+    }
+
+    @Test
+    void theRingFacesTheSideTheDhdStandsOn() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        assertEquals(BlockFace.NORTH, DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate().getGateFacing());
+        assertEquals(BlockFace.SOUTH, DhdFirstDetection.detect(dhdAt(2, 64, 106), BlockFace.NORTH, false).gate().getGateFacing(),
+            "a DHD behind the ring as first drawn is in front of it the other way round");
+    }
+
+    @Test
+    void aButtonWithNothingToHangOnFindsNothing() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        assertNull(DhdFirstDetection.detect(blockAt(2, 64, 93), BlockFace.NORTH, false).gate(), "the holder cell is air");
+    }
+
+    @Test
+    void aDhdStandingInThePortalIsRefused() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        // The holder in the middle of the opening: the portal cell reads open (it is not frame material).
+        final GateGrid g = new GateGrid(0, 64, 100, BlockFace.NORTH, WorldUtils.getPerpendicularRightDirection(BlockFace.NORTH));
+
+        assertNull(DhdFirstDetection.detect(dhdAt(g.x(1, 2), g.y(2), g.z(1, 2)), BlockFace.NORTH, false).gate());
+    }
+
+    @Test
+    void nothingIsFoundWhileNoRingOrNoDhdTypeIsLoaded() throws Exception
+    {
+        buildRing(0, 64, 100);
+        assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate());
+        load(RING);
+        assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate());
+        assertEquals(0, reads.get() - 0, "with nothing loaded not one more block is read than the setup's own");
+    }
+
+    // ---- several gates --------------------------------------------------------------------
+
+    @Test
+    void theNearerOfTwoRingsWins() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        buildRing(20, 64, 100);
+
+        final Stargate gate = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate();
+
+        assertNotNull(gate);
+        assertTrue(gate.getGateStructureBlocks().stream().allMatch(l -> l.getBlockX() < 10), "the ring at x=0");
+    }
+
+    @Test
+    void twoEquallyNearRingsAreRefusedAndBothNamed() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(-10, 64, 100);
+        buildRing(10, 64, 100);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNull(outcome.gate());
+        assertNotNull(outcome.ambiguity());
+        assertTrue(outcome.ambiguity().contains("equally near"), outcome.ambiguity());
+        assertEquals(2, outcome.ambiguity().split("Ring5 at ", -1).length - 1, outcome.ambiguity());
+        assertNull(DhdFirstDetection.detectOrNull(dhdAt(2, 64, 94), BlockFace.NORTH, false), "the legacy entry point refuses too");
+    }
+
+    @Test
+    void aRegisteredGateIsNeverACandidate() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(-10, 64, 100);
+        final Stargate first = DhdFirstDetection.detect(dhdAt(-8, 64, 94), BlockFace.NORTH, false).gate();
+        assertNotNull(first);
+        StargateManager.registerStargate(first);
+        buildRing(10, 64, 100);
+
+        // Equally near both, but the left one is taken, so the right one is the only candidate.
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), outcome.ambiguity());
+        assertTrue(outcome.gate().getGateStructureBlocks().stream().allMatch(l -> l.getBlockX() > 5));
+    }
+
+    @Test
+    void movingTheDhdAndDetectingAgainFindsTheSameRingAndBreakingItFindsNothing() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Stargate there = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate();
+        final Stargate moved = DhdFirstDetection.detect(dhdAt(-6, 64, 92), BlockFace.NORTH, false).gate();
+        assertNotNull(there);
+        assertNotNull(moved);
+        assertEquals(there.getGateStructureBlocks().size(), moved.getGateStructureBlocks().size());
+
+        placed.remove(key(-6, 64, 92));
+        assertNull(DhdFirstDetection.detect(blockAt(-6, 64, 91), BlockFace.NORTH, false).gate());
+    }
+
+    // ---- cost -----------------------------------------------------------------------------
+
+    @Test
+    void aClickNearNothingReadsOneBoundedScanAndNoMatching() throws Exception
+    {
+        load(RING, PLAIN);
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+
+        final int range = DhdRange.DEFAULT;
+        assertTrue(reads.get() <= ((2 * range) + 1) * ((2 * range) + 1) * ((2 * range) + 1) + 10,
+            "read " + reads.get() + " blocks");
+    }
+
+    @Test
+    void aClickNearAGateReadsLessThanTheScanBudgetTwice() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+
+        assertTrue(reads.get() < 2 * DhdFirstDetection.SCAN_BUDGET + 20_000, "read " + reads.get() + " blocks");
+    }
+
+    // ---- the legacy path ------------------------------------------------------------------
+
+    @Test
+    void aVersionTwoGateIsFoundByTheOldPathAndIsNotTouched() throws Exception
+    {
+        load(RING, PLAIN);
+        final Stargate3DShape standard = new Stargate3DShape(Files.readAllLines(
+            Paths.get("src/main/resources/shapes/gate/Standard.shape")).toArray(new String[0]));
+        StargateShapeRegistry.getStargateShapes().put(standard.getShapeName(), standard);
+        try
+        {
+            final BlockFace facing = BlockFace.SOUTH;
+            final BlockFace right = WorldUtils.getPerpendicularRightDirection(facing);
+            final int actIdx = standard.getShapeActivationLayer();
+            final int[] a = standard.getShapeLayers().get(actIdx).getLayerActivationPosition();
+            for (int layerIdx = 1; layerIdx < standard.getShapeLayers().size(); layerIdx++)
+            {
+                if (standard.getShapeLayers().get(layerIdx) == null)
+                {
+                    continue;
+                }
+                for (final Integer[] pos : standard.getShapeLayers().get(layerIdx).getLayerBlockPositions())
+                {
+                    placed.put(key(((layerIdx - 1) * facing.getModX()) + (pos[2] * right.getModX()), 64 + pos[1],
+                        ((layerIdx - 1) * facing.getModZ()) + (pos[2] * right.getModZ())), Material.OBSIDIAN);
+                }
+                for (final Integer[] pos : standard.getShapeLayers().get(layerIdx).getLayerChevronPositions())
+                {
+                    placed.put(key(((layerIdx - 1) * facing.getModX()) + (pos[2] * right.getModX()), 64 + pos[1],
+                        ((layerIdx - 1) * facing.getModZ()) + (pos[2] * right.getModZ())), Material.OBSIDIAN);
+                }
+            }
+            final Block clicked = blockAt(((actIdx - 1) * facing.getModX()) + (a[2] * right.getModX()), 64 + a[1],
+                ((actIdx - 1) * facing.getModZ()) + (a[2] * right.getModZ())).getRelative(facing);
+
+            final Stargate gate = StargateHelper.checkStargate(clicked, facing);
+
+            assertNotNull(gate);
+            assertEquals("Standard", gate.getGateShapeName(), "the legacy shape wins; the v3 ring is not tried");
+        }
+        finally
+        {
+            StargateShapeRegistry.getStargateShapes().remove(standard.getShapeName());
+        }
+    }
+
+    @Test
+    void theV3PathAddsNothingToAClickOnNoGateWhileNothingIsLoaded()
+    {
+        V3ShapeRegistry.clear();
+        assertNull(StargateHelper.checkStargate(blockAt(0, 64, 0), BlockFace.NORTH));
+        assertEquals(0, DhdFirstDetection.detect(blockAt(0, 64, 0), BlockFace.NORTH, false).gate() == null ? 0 : 1);
+    }
+}

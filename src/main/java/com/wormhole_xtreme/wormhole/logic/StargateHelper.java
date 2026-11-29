@@ -118,7 +118,7 @@ public final class StargateHelper
                 }
             }
         }
-        return best;
+        return best != null ? best : DhdFirstDetection.detectOrNull(clickedBlock, direction, enabledOnly);
     }
 
     /**
@@ -226,7 +226,7 @@ public final class StargateHelper
      * <p>The mapping itself is {@link GateGrid}, shared with the build preview; this adds the
      * world to read the blocks from.
      */
-    private static final class GateFrame
+    static final class GateFrame
     {
         private final World world;
         private final GateGrid grid;
@@ -404,6 +404,30 @@ public final class StargateHelper
         {
             return null;
         }
+        final Stargate gate = matchAtGrid(clickedBlock, grid, shape);
+        if (gate != null)
+        {
+            applyRedstoneWiring(gate, new GateFrame(clickedBlock.getWorld(), grid), shape);
+        }
+        return gate;
+    }
+
+    /**
+     * Matches a shape standing at a given grid, and builds the gate if it does.
+     *
+     * <p>Everything {@link #check3DShape} did after finding its grid, before the redstone wiring:
+     * the palette, the frame, the portal, and the blocks the shape names. Split out so the DHD-first
+     * detection can place a ring by its own reference cell (plan #46, piece 3) and reuse exactly
+     * this check. The caller finishes the gate (redstone wiring, and for a ring its DHD).
+     *
+     * @param clickedBlock
+     *            the button or lever that was clicked, recorded as the gate's dial lever
+     * @param grid
+     *            where the shape's cells land in the world
+     * @return the populated gate, or null if the world does not match
+     */
+    static Stargate matchAtGrid(final Block clickedBlock, final GateGrid grid, final Stargate3DShape shape)
+    {
         final List<StargateShapeLayer> shapeLayers = shape.getShapeLayers();
         final World world = clickedBlock.getWorld();
         final GateFrame frame = new GateFrame(world, grid);
@@ -436,9 +460,7 @@ public final class StargateHelper
             return null;
         }
 
-        final Stargate gate = populateGate(frame, clickedBlock, shape, shapeLayers, numLayers, group);
-        applyRedstoneWiring(gate, frame, shape);
-        return gate;
+        return populateGate(frame, clickedBlock, shape, shapeLayers, numLayers, group);
     }
 
     /**
@@ -910,7 +932,7 @@ public final class StargateHelper
      *            which layer that is
      * @return true if this layer carried a dial sign
      */
-    private static boolean recordDialSign(final Stargate gate, final GateFrame frame,
+    static boolean recordDialSign(final Stargate gate, final GateFrame frame,
                                      final StargateShapeLayer layer, final int layerIdx)
     {
         // Needs a wall sign with a readable Sign state, which the Mockito suite does not build;
@@ -963,7 +985,7 @@ public final class StargateHelper
      * @param layerIdx
      *            which layer that is
      */
-    private static void recordIrisLever(final Stargate gate, final GateFrame frame,
+    static void recordIrisLever(final Stargate gate, final GateFrame frame,
                                      final StargateShapeLayer layer, final int layerIdx)
     {
         // Iris activation holder (IA) — iris lever is on the gate-facing face.
@@ -988,7 +1010,7 @@ public final class StargateHelper
      * @param layerIdx
      *            which layer that is
      */
-    private static void recordRedstoneMarkers(final Stargate gate, final GateFrame frame,
+    static void recordRedstoneMarkers(final Stargate gate, final GateFrame frame,
                                      final StargateShapeLayer layer, final int layerIdx)
     {
         // Redstone dial activation (RD)
@@ -1024,7 +1046,7 @@ public final class StargateHelper
     }
 
     /** Settles where the redstone markers go, once the gate itself is known. */
-    private static void applyRedstoneWiring(final Stargate gate,
+    static void applyRedstoneWiring(final Stargate gate,
                                            final GateFrame frame,
                                            final Stargate3DShape shape)
     {

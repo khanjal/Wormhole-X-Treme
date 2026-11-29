@@ -83,6 +83,8 @@ Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the D
 
 ### Internals
 
+- **Version 3 rings are detected from their DHD.** With a `Version=3` ring in `shapes/gate/` and a DHD type in `shapes/dhd/`, clicking a button finds the ring within 12 blocks and binds both. Nothing ships in that format yet, and a gate a version 2 shape matches is found as before.
+
 - **A gate knows its DHD type.** Each gate now lists its DHD (button, dial sign, iris lever) with a type, `Plain` or `Sign`, worked out from the saved gate and written to the gate file as an optional `DhdType`. Nothing a player sees changes, and a 1.14 build still reads the file.
 
 - **Shape files gain a version 3 grammar, not used yet.** A `Version=3` file is a ring (no DHD cells, an optional `:DHD`) or, with `Type=DHD`, a DHD type; the validator checks both, `shapes/dhd/` is read into a registry nothing consumes, and the gate registry skips them. No shipped shape changes.
