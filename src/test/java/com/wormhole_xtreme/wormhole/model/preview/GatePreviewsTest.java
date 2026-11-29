@@ -5388,4 +5388,39 @@ class GatePreviewsTest
 
         assertTrue(wormholeSendsAlong(aside, -1) > 0, "the wormhole is a block behind the ring for them");
     }
+
+    /**
+     * A version 3 ring and its DHD are built as one: the ring's frame, the DHD's frame and then the button,
+     * the opening left empty, and the gate found from the button, with the ring as the shape asked.
+     */
+    @Test
+    void placingARingBuildsItsFrameAndItsDhdAndFindsTheGateFromTheButton()
+    {
+        obsidianFramesAreFindable();
+        final Stargate gate = detectsAGate();
+        final com.wormhole_xtreme.wormhole.model.RingShape ring = new com.wormhole_xtreme.wormhole.model.RingShape(new String[] {
+            "Name=Ring5", "Version=3", "GateShape=", "",
+            "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""});
+        final com.wormhole_xtreme.wormhole.model.DhdShape dhd = new com.wormhole_xtreme.wormhole.model.DhdShape(new String[] {
+            "Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"});
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.NORTH, 4).orElseThrow();
+        final List<Cell> cells = GateBlueprint.of(ring, at.ring(), dhd, at.dhd());
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.PLACED, placed.outcome());
+        assertEquals(gate, placed.gate());
+        assertEquals(cells.stream().map(c -> List.of(c.x(), c.y(), c.z())).toList(), written,
+            "the ring's frame, the DHD's holder and then the button");
+        for (final Cell cell : cells)
+        {
+            assertEquals((cell.part() == Part.BUTTON) ? Material.STONE_BUTTON : Material.OBSIDIAN,
+                standing.get(List.of(cell.x(), cell.y(), cell.z())), cell.toString());
+        }
+        assertEquals(1, detected.size());
+        assertEquals(placed.button(), detected.get(0)[0]);
+        assertEquals(at.ring().facing(), detected.get(0)[1], "the button faces the way the ring does");
+        assertEquals(ring, detected.get(0)[2]);
+        assertTrue(spawned.isEmpty(), "nothing drawn");
+    }
 }

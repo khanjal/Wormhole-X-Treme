@@ -11,7 +11,9 @@ import java.util.stream.Collectors;
 import org.bukkit.Material;
 import org.bukkit.block.BlockFace;
 
+import com.wormhole_xtreme.wormhole.model.DhdShape;
 import com.wormhole_xtreme.wormhole.model.MaterialGroup;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeLayer;
@@ -255,6 +257,167 @@ public final class GateBlueprint
         final int ahead = CLEARANCE + Math.max(0, lastBuiltLayer(layers) - act);
         return GateGrid.fromActivationHolder(shape, feetX + (ahead * looking.getModX()), feetY + pos[1],
             feetZ + (ahead * looking.getModZ()), WorldUtils.getInverseDirection(looking));
+    }
+
+    /**
+     * Where a version 3 ring and its DHD stand, as two grids.
+     *
+     * @param ring
+     *            the ring's grid
+     * @param dhd
+     *            the DHD type's grid, with its {@code :A} on the holder; its layers grow the way the ring's do
+     */
+    public record RingStand(GateGrid ring, GateGrid dhd) {}
+
+    /** How many blocks behind the DHD the ring stands when the ring does not say where its DHD goes (plan #46, piece 5; a proposal). */
+    public static final int DEFAULT_DHD_DISTANCE = 4;
+
+    /**
+     * Where a version 3 ring and a DHD type stand when previewed in front of a player: the DHD's holder
+     * straight ahead, its button facing the player and its lowest row level with their feet, and the ring
+     * behind it. A ring that says where its DHD goes ({@code :DHD}) is stood so that spot is the holder;
+     * otherwise the ring is {@code dhdDistance} blocks behind it, centred on its column.
+     *
+     * @param ring
+     *            the ring
+     * @param dhd
+     *            the DHD type
+     * @param looking
+     *            the cardinal direction the player looks
+     * @param dhdDistance
+     *            blocks between the DHD's holder and the ring's front plane when the ring names no spot; at
+     *            least 1, and within the DHD type's range
+     * @return the two grids, or empty if the DHD would stand in the ring's opening, woosh or exits, or too far
+     */
+    public static java.util.Optional<RingStand> ringStand(final RingShape ring, final DhdShape dhd, final int feetX,
+        final int feetY, final int feetZ, final BlockFace looking, final int dhdDistance)
+    {
+        if (dhdDistance < 1 || dhdDistance > DhdRange.of(dhd))
+        {
+            return java.util.Optional.empty();
+        }
+        final BlockFace facing = WorldUtils.getInverseDirection(looking);
+        final BlockFace right = WorldUtils.getPerpendicularRightDirection(facing);
+        final DhdShape.Marker a = dhd.getActivation();
+        final int holderY = feetY + a.position()[1];
+        final int holderX = feetX + (CLEARANCE * looking.getModX());
+        final int holderZ = feetZ + (CLEARANCE * looking.getModZ());
+        final GateGrid dhdGrid = GateGrid.fromMarker(a.layer(), a.position(), holderX, holderY, holderZ, facing);
+        final GateGrid ringGrid;
+        if (ring.hasDhdSpot())
+        {
+            ringGrid = GateGrid.fromMarker(ring.getDhdLayer(), ring.getDhdPosition(), holderX, holderY, holderZ, facing);
+        }
+        else
+        {
+            final int width = ringWidth(ring);
+            final int planeX = holderX + (dhdDistance * looking.getModX());
+            final int planeZ = holderZ + (dhdDistance * looking.getModZ());
+            final int half = (width - 1) / 2;
+            ringGrid = new GateGrid(planeX - (half * right.getModX()), feetY, planeZ - (half * right.getModZ()), facing, right);
+        }
+        if (dhdInWorkingSpace(ring, ringGrid, dhd, dhdGrid))
+        {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new RingStand(ringGrid, dhdGrid));
+    }
+
+    /** The ring's width in cells: one past its highest column. */
+    private static int ringWidth(final RingShape ring)
+    {
+        int widest = 0;
+        for (final StargateShapeLayer layer : ring.getShapeLayers())
+        {
+            if (layer != null)
+            {
+                for (final Integer[] p : layer.getLayerBlockPositions())
+                {
+                    widest = Math.max(widest, p[2] + 1);
+                }
+            }
+        }
+        return widest;
+    }
+
+    /**
+     * Whether any cell of a DHD (its frame, the holders and what hangs on them, the free redstone cells) falls
+     * in the ring's opening, woosh or exits.
+     *
+     * @return true if it does, so the DHD may not stand there
+     */
+    public static boolean dhdInWorkingSpace(final RingShape ring, final GateGrid ringGrid, final DhdShape dhd,
+        final GateGrid dhdGrid)
+    {
+        final Set<String> space = new java.util.HashSet<>();
+        for (final Cell c : openingOf(ring, ringGrid))
+        {
+            space.add(c.x() + "," + c.y() + "," + c.z());
+        }
+        for (final Cell c : wooshOf(ring, ringGrid))
+        {
+            space.add(c.x() + "," + c.y() + "," + c.z());
+        }
+        for (int layerIdx = 1; layerIdx < ring.getShapeLayers().size(); layerIdx++)
+        {
+            final StargateShapeLayer layer = ring.getShapeLayers().get(layerIdx);
+            if (layer == null)
+            {
+                continue;
+            }
+            for (final int[] exit : new int[][] {layer.getLayerPlayerExitPosition(), layer.getLayerMinecartExitPosition()})
+            {
+                if (exit != null && exit.length == 3)
+                {
+                    space.add(ringGrid.x(layerIdx, exit[2]) + "," + ringGrid.y(exit[1]) + "," + ringGrid.z(layerIdx, exit[2]));
+                }
+            }
+        }
+        for (final Cell c : dhdCells(dhd, dhdGrid))
+        {
+            if (space.contains(c.x() + "," + c.y() + "," + c.z()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What the builder places for a DHD type: its frame blocks, the button in front of {@code :A}, a sign in front of {@code :D}. */
+    private static List<Cell> dhdCells(final DhdShape dhd, final GateGrid grid)
+    {
+        final List<Cell> cells = new ArrayList<>();
+        final List<Cell> fronts = new ArrayList<>();
+        for (int layerIdx = 1; layerIdx < dhd.getLayers().size(); layerIdx++)
+        {
+            final StargateShapeLayer layer = dhd.getLayers().get(layerIdx);
+            if (layer == null)
+            {
+                continue;
+            }
+            addAll(cells, grid, layerIdx, layer.getLayerBlockPositions(), Part.FRAME, Map.of(), true);
+            addInFront(fronts, grid, layerIdx, layer.getLayerActivationPosition(), Part.BUTTON);
+            addInFront(fronts, grid, layerIdx, layer.getLayerDialSignPosition(), Part.DIAL_SIGN);
+        }
+        cells.addAll(fronts);
+        return cells;
+    }
+
+    /**
+     * Every block a builder places for a version 3 ring and its DHD: the ring's, then the DHD's (marked as
+     * the DHD's, so hiding it never opens a hole in the ring).
+     *
+     * @param ringGrid
+     *            where the ring stands
+     * @param dhdGrid
+     *            where the DHD stands, its {@code :A} on its holder
+     * @return the cells
+     */
+    public static List<Cell> of(final RingShape ring, final GateGrid ringGrid, final DhdShape dhd, final GateGrid dhdGrid)
+    {
+        final List<Cell> cells = new ArrayList<>(of(ring, ringGrid));
+        cells.addAll(dhdCells(dhd, dhdGrid));
+        return cells;
     }
 
     /**

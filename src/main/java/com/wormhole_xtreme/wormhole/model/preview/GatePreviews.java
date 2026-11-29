@@ -40,6 +40,8 @@ import com.wormhole_xtreme.wormhole.model.GateSpacing;
 import com.wormhole_xtreme.wormhole.model.MaterialGroup;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
 import com.wormhole_xtreme.wormhole.model.Stargate;
+import com.wormhole_xtreme.wormhole.model.DhdShape;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
 import com.wormhole_xtreme.wormhole.utils.ChatText;
@@ -251,8 +253,19 @@ public final class GatePreviews
      * and a test that drives one by hand should not have to pick it out of the other's steps.
      */
     static Later irisLater = GatePreviews::schedule;
-    static Detector detector = StargateHelper::checkStargate;
+    static Detector detector = GatePreviews::findGate;
     static Occupied occupied = PreviewPlacer::occupied;
+
+    /**
+     * Finds the gate a placed shape makes from its button: by the shape's own detection for a version 2 shape,
+     * and from the DHD for a version 3 ring (plan #46, piece 5).
+     */
+    static Stargate findGate(final Block button, final BlockFace facing, final Stargate3DShape shape)
+    {
+        return (shape instanceof RingShape)
+            ? com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detect(button, facing, false).gate()
+            : StargateHelper.checkStargate(button, facing, shape);
+    }
     static GateAt gateAt = PreviewPlacer::gateAt;
 
     static final Map<UUID, List<GatePreview>> PREVIEWS = new HashMap<>();
@@ -300,6 +313,43 @@ public final class GatePreviews
     private static Shown stand(final Player owner, final Stargate3DShape shape, final MaterialGroup group,
         final World world, final GateGrid grid)
     {
+        return stand(owner, shape, group, world, grid, grid == null ? null : GateBlueprint.of(shape, grid));
+    }
+
+    /**
+     * Shows a version 3 ring with a DHD type in front of a player: the ring and its DHD, drawn and guided as
+     * a version 2 shape is.
+     *
+     * @param owner
+     *            who is building
+     * @param ring
+     *            the ring
+     * @param dhd
+     *            the DHD type
+     * @param group
+     *            its material group, or null for the ring's own materials
+     * @param dhdDistance
+     *            blocks behind the DHD the ring stands, when the ring names no spot for it
+     * @return what happened; {@code NO_DHD} if the DHD cannot stand there
+     */
+    public static Shown showRing(final Player owner, final RingShape ring, final DhdShape dhd, final MaterialGroup group,
+        final int dhdDistance)
+    {
+        touch(owner.getUniqueId());
+        final org.bukkit.Location feet = owner.getLocation();
+        final java.util.Optional<GateBlueprint.RingStand> at = GateBlueprint.ringStand(ring, dhd, feet.getBlockX(),
+            feet.getBlockY(), feet.getBlockZ(), GateBlueprint.facingOf(feet.getYaw()), dhdDistance);
+        if (at.isEmpty())
+        {
+            return Shown.NO_DHD;
+        }
+        return stand(owner, ring, group, owner.getWorld(), at.get().ring(),
+            GateBlueprint.of(ring, at.get().ring(), dhd, at.get().dhd()));
+    }
+
+    private static Shown stand(final Player owner, final Stargate3DShape shape, final MaterialGroup group,
+        final World world, final GateGrid grid, final List<GateBlueprint.Cell> cells)
+    {
         // Asking counts as using build commands even when this one cannot be shown.
         touch(owner.getUniqueId());
         if (grid == null)
@@ -307,7 +357,7 @@ public final class GatePreviews
             return Shown.NO_DHD;
         }
         final GatePreview preview = new GatePreview(world, shape, grid, Palette.of(shape, group),
-            GateBlueprint.of(shape, grid), GateBlueprint.openingOf(shape, grid), GateBlueprint.wooshOf(shape, grid));
+            cells, GateBlueprint.openingOf(shape, grid), GateBlueprint.wooshOf(shape, grid));
         // The classic gate: a Standard palette draws its chevrons as frame, as the original gates
         // were built, until -chevrons shows them. A shape that pins its own chevrons shows them.
         preview.plainChevrons(classic(shape, group));
@@ -632,12 +682,40 @@ public final class GatePreviews
     }
 
     /**
-     * Builds a shape where a grid stands, with no player: for {@code gate build} given coordinates, from
-     * the console or a command block. Nothing is shown or remembered; it is placed or refused exactly as
-     * a preview's {@code place} would be, and never over a gate already there.
+     * Builds a version 3 ring with its DHD for real, as a player placing the preview would, and finds the gate
+     * from the DHD.
      *
+     * @param world
+     *            where
+     * @param ring
+     *            the ring
+     * @param dhd
+     *            the DHD type
      * @param group
-     *            its material group, or null for the shape's own materials
+     *            its material group, or null
+     * @param at
+     *            where the ring and its DHD stand
+     * @return what happened
+     */
+    public static Placed placeRingAt(final World world, final RingShape ring, final DhdShape dhd, final MaterialGroup group,
+        final GateBlueprint.RingStand at)
+    {
+        final GatePreview preview = new GatePreview(world, ring, at.ring(), Palette.of(ring, group),
+            GateBlueprint.of(ring, at.ring(), dhd, at.dhd()), GateBlueprint.openingOf(ring, at.ring()),
+            GateBlueprint.wooshOf(ring, at.ring()));
+        preview.plainChevrons(classic(ring, group));
+        return PreviewPlacer.place(preview, false);
+    }
+
+    /**
+     * Builds a shape for real on a grid, as a player placing the preview would.
+     *
+     * @param world
+     *            where
+     * @param shape
+     *            the shape
+     * @param group
+     *            its material group, or null
      * @param grid
      *            where it stands
      * @return what happened
@@ -973,7 +1051,7 @@ public final class GatePreviews
         blockData = Bukkit::createBlockData;
         online = Bukkit::getPlayer;
         later = GatePreviews::schedule;
-        detector = StargateHelper::checkStargate;
+        detector = GatePreviews::findGate;
         occupied = PreviewPlacer::occupied;
         gateAt = PreviewPlacer::gateAt;
     }
