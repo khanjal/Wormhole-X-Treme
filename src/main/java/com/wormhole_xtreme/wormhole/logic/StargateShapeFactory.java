@@ -1,5 +1,6 @@
 package com.wormhole_xtreme.wormhole.logic;
 
+import com.wormhole_xtreme.wormhole.model.ShapeHeader;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
 
@@ -38,6 +39,11 @@ public class StargateShapeFactory
      */
     public static StargateShape createShapeFromFile(final String[] fileLines)
     {
+        if (ShapeHeader.read(fileLines).isV3())
+        {
+            throw new IllegalArgumentException("a Version=3 shape is a ring or a DHD type, not a gate shape; "
+                + "see V3ShapeRegistry");
+        }
         for (final String line : fileLines)
         {
             if (line.startsWith("Version=2"))

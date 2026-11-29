@@ -1,0 +1,155 @@
+package com.wormhole_xtreme.wormhole.model;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.logging.Level;
+
+import com.wormhole_xtreme.wormhole.WormholeXTreme;
+import com.wormhole_xtreme.wormhole.utils.DataLayout;
+
+/**
+ * The {@code Version=3} rings and DHD types a server has, apart from the gate shapes
+ * {@link StargateShapeRegistry} holds.
+ *
+ * <p>Rings are read from {@code shapes/gate/} beside the legacy files (which this skips, as the
+ * gate registry skips these), DHD types from {@code shapes/dhd/}. A bad file is logged and skipped
+ * one at a time, as in the gate registry, so one typo does not cost a server its other shapes. A name
+ * a second file claims is refused; files are read in name order so which one wins is the same every start.
+ *
+ * <p>Inert for now (plan #46, piece 1): nothing calls {@link #loadAll()} at startup and nothing reads
+ * the maps. The folder {@code shapes/dhd/} is never created here.
+ */
+public final class V3ShapeRegistry
+{
+    private static final String SHAPE_SUFFIX = ".shape";
+
+    private static final ConcurrentMap<String, RingShape> RINGS = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<String, DhdShape> DHDS = new ConcurrentHashMap<>();
+
+    private V3ShapeRegistry() {}
+
+    /** @return the loaded rings by name; read-only */
+    public static Map<String, RingShape> getRings()
+    {
+        return Collections.unmodifiableMap(RINGS);
+    }
+
+    /** @return the loaded DHD types by name; read-only */
+    public static Map<String, DhdShape> getDhds()
+    {
+        return Collections.unmodifiableMap(DHDS);
+    }
+
+    /** Forgets everything loaded. */
+    public static void clear()
+    {
+        RINGS.clear();
+        DHDS.clear();
+    }
+
+    /** Reloads from the server's own {@code shapes/gate/} and {@code shapes/dhd/}. */
+    public static void loadAll()
+    {
+        load(DataLayout.gateShapes(), DataLayout.dhdShapes());
+    }
+
+    /**
+     * Replaces what is loaded with what the two folders hold.
+     *
+     * @param ringDirectory
+     *            where rings are; legacy files there are left to the gate registry
+     * @param dhdDirectory
+     *            where DHD types are; a folder that is not there holds none
+     */
+    public static void load(final File ringDirectory, final File dhdDirectory)
+    {
+        clear();
+        for (final File file : shapeFilesIn(ringDirectory))
+        {
+            loadRing(file);
+        }
+        for (final File file : shapeFilesIn(dhdDirectory))
+        {
+            loadDhd(file);
+        }
+    }
+
+    private static File[] shapeFilesIn(final File directory)
+    {
+        final File[] files = directory.listFiles((dir, name) -> !name.startsWith(".") && name.endsWith(SHAPE_SUFFIX));
+        if (files == null)
+        {
+            return new File[0];
+        }
+        Arrays.sort(files, Comparator.comparing(File::getName));
+        return files;
+    }
+
+    private static void loadRing(final File file)
+    {
+        try
+        {
+            final String[] lines = read(file);
+            final ShapeHeader header = ShapeHeader.read(lines);
+            if (header.kind() == ShapeKind.RING)
+            {
+                register(RINGS, new RingShape(lines), header.name(), file);
+            }
+            else if (header.kind() == ShapeKind.DHD)
+            {
+                warn(file, "is a DHD type; it belongs in shapes/dhd, skipping it");
+            }
+        }
+        catch (final IOException | RuntimeException e)
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.SEVERE, "Unable to load ring " + file.getName() + ", skipping it", e);
+        }
+    }
+
+    private static void loadDhd(final File file)
+    {
+        try
+        {
+            final String[] lines = read(file);
+            if (ShapeHeader.read(lines).kind() == ShapeKind.DHD)
+            {
+                final DhdShape dhd = new DhdShape(lines);
+                register(DHDS, dhd, dhd.getName(), file);
+            }
+            else
+            {
+                warn(file, "is not a Version=3 DHD type, skipping it");
+            }
+        }
+        catch (final IOException | RuntimeException e)
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.SEVERE, "Unable to load DHD type " + file.getName() + ", skipping it", e);
+        }
+    }
+
+    private static <T> void register(final ConcurrentMap<String, T> map, final T shape, final String name, final File file)
+    {
+        if (map.putIfAbsent(name, shape) != null)
+        {
+            warn(file, "names \"" + name + "\", which another file already has; this one is unavailable");
+        }
+    }
+
+    private static void warn(final File file, final String what)
+    {
+        WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Shape file " + file.getName() + " " + what);
+    }
+
+    private static String[] read(final File file) throws IOException
+    {
+        return Files.readAllLines(file.toPath(), StandardCharsets.UTF_8).toArray(new String[0]);
+    }
+}

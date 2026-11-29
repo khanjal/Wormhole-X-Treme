@@ -11,6 +11,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import com.wormhole_xtreme.wormhole.model.DhdShape;
+import com.wormhole_xtreme.wormhole.model.RingShape;
+import com.wormhole_xtreme.wormhole.model.ShapeHeader;
+import com.wormhole_xtreme.wormhole.model.ShapeKind;
+import com.wormhole_xtreme.wormhole.model.ShapeV3Rules;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeLayer;
@@ -104,6 +109,19 @@ public final class ShapeFileValidator
      */
     public static Result validate(final String[] fileLines)
     {
+        final ShapeHeader header;
+        try
+        {
+            header = ShapeHeader.read(fileLines);
+        }
+        catch (final IllegalArgumentException e)
+        {
+            return new Result(false, null, new ArrayList<>(List.of(e.getMessage())));
+        }
+        if (header.isV3())
+        {
+            return validateV3(fileLines, header);
+        }
         final List<String> problems = new ArrayList<>();
         problems.addAll(checkRowWidths(fileLines));
         problems.addAll(checkMaterialsResolve(fileLines));
@@ -136,6 +154,43 @@ public final class ShapeFileValidator
         }
 
         return new Result(true, shape.getShapeName(), problems);
+    }
+
+    /**
+     * Validates a {@code Version=3} file: the grammar rules of {@link ShapeV3Rules}, then, once those
+     * hold, the checks of a ring or the parse of a DHD type.
+     */
+    private static Result validateV3(final String[] fileLines, final ShapeHeader header)
+    {
+        final List<String> problems = new ArrayList<>(ShapeV3Rules.problems(fileLines));
+        if (header.kind() == ShapeKind.RING)
+        {
+            problems.addAll(checkMaterialsResolve(fileLines));
+        }
+        if (!problems.isEmpty())
+        {
+            return new Result(true, header.name(), problems);
+        }
+        try
+        {
+            if (header.kind() == ShapeKind.RING)
+            {
+                final RingShape ring = new RingShape(fileLines);
+                problems.addAll(checkLayerGaps(ring));
+                problems.addAll(checkOrderSequencing(ring));
+                problems.addAll(checkNameSignPlacement(ring));
+            }
+            else
+            {
+                new DhdShape(fileLines);
+            }
+        }
+        catch (final RuntimeException e)
+        {
+            problems.add(0, "Failed to parse: " + e.getMessage());
+            return new Result(false, header.name(), problems);
+        }
+        return new Result(true, header.name(), problems);
     }
 
     /**

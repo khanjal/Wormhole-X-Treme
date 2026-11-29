@@ -1,0 +1,602 @@
+package com.wormhole_xtreme.wormhole.model;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.wormhole_xtreme.wormhole.PluginTestSupport;
+import com.wormhole_xtreme.wormhole.WormholeXTreme;
+import com.wormhole_xtreme.wormhole.logic.ShapeFileValidator;
+import com.wormhole_xtreme.wormhole.logic.StargateShapeFactory;
+
+/**
+ * The {@code Version=3} shape grammar (plan #46, piece 1): the header, the rules, the ring and DHD
+ * models, the loaders, and that nothing about a legacy file moved.
+ */
+class ShapeV3GrammarTest
+{
+    @TempDir
+    File tempDir;
+
+    private Map<String, StargateShape> savedShapes;
+
+    @BeforeEach
+    void setUp() throws Exception
+    {
+        PluginTestSupport.install(mock(WormholeXTreme.class));
+        savedShapes = new HashMap<>(StargateShapeRegistry.getStargateShapes());
+        StargateShapeRegistry.getStargateShapes().clear();
+        V3ShapeRegistry.clear();
+    }
+
+    @AfterEach
+    void tearDown()
+    {
+        StargateShapeRegistry.getStargateShapes().clear();
+        StargateShapeRegistry.getStargateShapes().putAll(savedShapes);
+        V3ShapeRegistry.clear();
+    }
+
+    // ---- fixtures -------------------------------------------------------------------------
+
+    private static String[] ring(final String... extra)
+    {
+        final List<String> lines = new ArrayList<>(List.of(
+            "Name=TestRing", "Version=3", "GateShape=", "",
+            "Layer#1=",
+            "[S][S][S]",
+            "[S][P][S]",
+            "[S][S:EP][S]", "",
+            "Layer#2=",
+            "[I][I][I]",
+            "[I][I:DHD][I]",
+            "[I][I][I]", ""));
+        lines.addAll(List.of(extra));
+        return lines.toArray(new String[0]);
+    }
+
+    private static String[] dhd(final String... extra)
+    {
+        final List<String> lines = new ArrayList<>(List.of(
+            "Name=TestSign", "Version=3", "Type=DHD", "RANGE=8", "GateShape=", "",
+            "Layer#1=",
+            "[I][I][I]",
+            "[RD][S:A][S:D]",
+            "[RA][S:IA][S]", ""));
+        lines.addAll(List.of(extra));
+        return lines.toArray(new String[0]);
+    }
+
+    /** Replaces one line of a fixture, which must be there. */
+    private static String[] with(final String[] lines, final String from, final String to)
+    {
+        final String[] out = lines.clone();
+        for (int i = 0; i < out.length; i++)
+        {
+            if (out[i].equals(from))
+            {
+                out[i] = to;
+                return out;
+            }
+        }
+        throw new AssertionError("fixture has no line " + from);
+    }
+
+    private static boolean mentions(final List<String> problems, final String... words)
+    {
+        return problems.stream().anyMatch(p -> java.util.Arrays.stream(words).allMatch(p::contains));
+    }
+
+    private static String[] shipped(final String name) throws IOException
+    {
+        try (InputStream is = ShapeV3GrammarTest.class.getResourceAsStream("/shapes/gate/" + name))
+        {
+            assertNotNull(is, name);
+            return new String(is.readAllBytes(), StandardCharsets.UTF_8).split("\\r?\\n");
+        }
+    }
+
+    // ---- header ---------------------------------------------------------------------------
+
+    @Test
+    void aFileWithNoVersionOrVersionTwoIsLegacyWhateverElseItSays()
+    {
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"Name=A"}).kind());
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"Name=A", "Version=2"}).kind());
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"Version=2", "Type=DHD"}).kind(),
+            "Type= means nothing before Version=3");
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"Version=banana"}).kind());
+        assertFalse(ShapeHeader.read(new String[] {"Version=2"}).isV3());
+    }
+
+    @Test
+    void versionThreeIsARingUnlessTypeSaysDhd()
+    {
+        assertEquals(ShapeKind.RING, ShapeHeader.read(new String[] {"Version=3"}).kind());
+        assertEquals(ShapeKind.RING, ShapeHeader.read(new String[] {"Version=3", "Type=Ring"}).kind());
+        assertEquals(ShapeKind.DHD, ShapeHeader.read(new String[] {"Version=3", "Type=DHD"}).kind());
+        assertEquals(ShapeKind.DHD, ShapeHeader.read(new String[] {"Version = 3;", "Type = dhd;"}).kind(),
+            "spacing, a trailing ; and capitals are tolerated as in every other setting");
+        assertEquals("X", ShapeHeader.read(new String[] {"# Name=No", "Name=X", "Version=3"}).name());
+    }
+
+    @Test
+    void anUnknownTypeIsRefusedByNameNotGuessedAt()
+    {
+        final IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> ShapeHeader.read(new String[] {"Version=3", "Type=Sign"}));
+        assertTrue(e.getMessage().contains("Sign"));
+        assertTrue(mentions(ShapeV3Rules.problems(new String[] {"Version=3", "Type=Sign"}), "Ring or DHD"));
+    }
+
+    // ---- rules: good ----------------------------------------------------------------------
+
+    @Test
+    void aCleanRingAndACleanDhdTypeBreakNoRule()
+    {
+        assertEquals(List.of(), ShapeV3Rules.problems(ring()));
+        assertEquals(List.of(), ShapeV3Rules.problems(dhd()));
+    }
+
+    @Test
+    void aLegacyFileIsNotJudgedByTheVersionThreeRules()
+    {
+        assertEquals(List.of(), ShapeV3Rules.problems(new String[] {"Name=Old", "Version=2", "Layer#1=", "[S:A][S:A]"}));
+    }
+
+    @Test
+    void anUnrecognisedSettingIsIgnoredAsItAlwaysWas()
+    {
+        final String[] lines = ring("SOMETHING_FROM_LATER=7", "REDSTONE_ACTIVATED=TRUE");
+        assertEquals(List.of(), ShapeV3Rules.problems(lines));
+        assertFalse(new RingShape(lines).isShapeRedstoneActivated(), "the DHD type owns redstone now");
+    }
+
+    // ---- rules: bad ring ------------------------------------------------------------------
+
+    @Test
+    void aRingMayNotCarryTheDhdsMarkers()
+    {
+        for (final String marker : new String[] {"S:A", "S:D", "S:IA"})
+        {
+            final List<String> problems = ShapeV3Rules.problems(with(ring(), "[S][S][S]", "[S][" + marker + "][S]"));
+            assertTrue(mentions(problems, ":" + marker.substring(2), "belongs to a DHD type"), marker + ": " + problems);
+        }
+        for (final String marker : new String[] {"RA", "RD", "RS"})
+        {
+            final List<String> problems = ShapeV3Rules.problems(with(ring(), "[I][I][I]", "[" + marker + "][I][I]"));
+            assertTrue(mentions(problems, "[" + marker + "]", "belongs to a DHD type"), marker + ": " + problems);
+        }
+    }
+
+    @Test
+    void aRingWithTwoDhdSpotsOrNoNameOrNoRowsIsRefused()
+    {
+        assertTrue(mentions(ShapeV3Rules.problems(with(ring(), "[I][I][I]", "[I:DHD][I][I]")), "more than one :DHD"));
+        assertTrue(mentions(ShapeV3Rules.problems(with(ring(), "Name=TestRing", "# no name")), "no Name="));
+        assertTrue(mentions(ShapeV3Rules.problems(new String[] {"Name=X", "Version=3"}), "no Layer"));
+    }
+
+    @Test
+    void raggedRowsAndUnevenLayersAreNamedWhereTheyAre()
+    {
+        final List<String> row = ShapeV3Rules.problems(with(ring(), "[S][P][S]", "[S][P]"));
+        assertTrue(mentions(row, "Layer#1 row 2", "2 cells", "expected 3"), row.toString());
+
+        final List<String> layer = ShapeV3Rules.problems(
+            new String[] {"Name=X", "Version=3", "Layer#1=", "[S][S]", "[S][S]", "Layer#2=", "[I][I]"});
+        assertTrue(mentions(layer, "Layer#2 has 1 rows", "first layer has 2"), layer.toString());
+
+        final List<String> empty = ShapeV3Rules.problems(new String[] {"Name=X", "Version=3", "Layer#1=", "[S]", "Layer#2=", ""});
+        assertTrue(mentions(empty, "Layer#2 has no rows"), empty.toString());
+    }
+
+    // ---- rules: bad dhd type --------------------------------------------------------------
+
+    @Test
+    void aDhdTypeNeedsExactlyOneButtonHolder()
+    {
+        final List<String> none = ShapeV3Rules.problems(with(dhd(), "[RD][S:A][S:D]", "[RD][S][S:D]"));
+        assertTrue(mentions(none, "needs one :A"), none.toString());
+
+        final List<String> two = ShapeV3Rules.problems(with(dhd(), "[I][I][I]", "[I][I][S:A]"));
+        assertTrue(mentions(two, "more than one :A", "found 2"), two.toString());
+    }
+
+    @Test
+    void aDhdTypeMayNotCarryTheRingsMarkers()
+    {
+        for (final String marker : new String[] {"EP", "EM", "N", "P", "L#1", "W#2", "DHD"})
+        {
+            final List<String> problems = ShapeV3Rules.problems(with(dhd(), "[I][I][I]", "[I][I][S:" + marker + "]"));
+            assertTrue(mentions(problems, "ring marker", ":" + marker.split("#")[0]), marker + ": " + problems);
+        }
+    }
+
+    @Test
+    void redstoneOnADhdTypeNeedsASignAndACellOfItsOwn()
+    {
+        final List<String> noSign = ShapeV3Rules.problems(with(dhd(), "[RD][S:A][S:D]", "[RD][S:A][S]"));
+        assertTrue(mentions(noSign, "[RD]", "needs a :D"), noSign.toString());
+
+        final List<String> noSignRs = ShapeV3Rules.problems(with(dhd(), "[RD][S:A][S:D]", "[RS][S:A][S]"));
+        assertTrue(mentions(noSignRs, "[RS]", "needs a :D"), noSignRs.toString());
+
+        final List<String> shared = ShapeV3Rules.problems(with(dhd(), "[RA][S:IA][S]", "[S:RA][S:IA][S]"));
+        assertTrue(mentions(shared, "[RA]", "cell of its own", "Layer#1 row 3, cell 1"), shared.toString());
+
+        final List<String> twoRd = ShapeV3Rules.problems(with(dhd(), "[I][I][I]", "[RD][I][I]"));
+        assertTrue(mentions(twoRd, "more than one [RD]"), twoRd.toString());
+    }
+
+    @Test
+    void theHolderMarkersMayNotShareABlock()
+    {
+        final List<String> problems = ShapeV3Rules.problems(with(dhd(), "[RD][S:A][S:D]", "[RD][S:A:D][S]"));
+        assertTrue(mentions(problems, "more than one of :A, :D and :IA"), problems.toString());
+    }
+
+    @Test
+    void rangeIsAWholeNumberUpToTheCeiling()
+    {
+        for (final String bad : new String[] {"RANGE=0", "RANGE=33", "RANGE=-1", "RANGE=far", "RANGE=2.5", "RANGE="})
+        {
+            assertTrue(mentions(ShapeV3Rules.problems(with(dhd(), "RANGE=8", bad)), "RANGE="), bad);
+        }
+        for (final String good : new String[] {"RANGE=1", "RANGE = 32;", "RANGE=12"})
+        {
+            assertEquals(List.of(), ShapeV3Rules.problems(with(dhd(), "RANGE=8", good)), good);
+        }
+    }
+
+    @Test
+    void theModelsRefuseWhatTheRulesRefuse()
+    {
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(with(ring(), "[S][P][S]", "[S][S:A][S]")));
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(with(dhd(), "[RD][S:A][S:D]", "[RD][S][S:D]")));
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(dhd()), "a DHD file is not a ring");
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(ring()), "a ring file is not a DHD type");
+        assertThrows(IllegalArgumentException.class,
+            () -> new RingShape(with(ring(), "[S][S:EP][S]", "[S][S][S]")), "a ring still needs somewhere to arrive");
+    }
+
+    // ---- models ---------------------------------------------------------------------------
+
+    @Test
+    void aRingReadsLikeAnyShapeAndSaysWhereItsDhdGoes()
+    {
+        final RingShape ring = new RingShape(ring());
+
+        assertEquals("TestRing", ring.getShapeName());
+        assertArrayEquals(new int[] {0, 0, 1}, ring.getShapeEnterPosition());
+        assertEquals(8, ring.getShapeLayers().get(1).getLayerBlockPositions().size());
+        assertTrue(ring.hasDhdSpot());
+        assertEquals(2, ring.getDhdLayer());
+        assertArrayEquals(new int[] {0, 1, 1}, ring.getDhdPosition());
+        assertEquals(-1, ring.getShapeActivationLayer(), "a ring has no activation block of its own");
+    }
+
+    @Test
+    void aRingWithNoDhdSpotIsFine()
+    {
+        final RingShape ring = new RingShape(with(ring(), "[I][I:DHD][I]", "[I][I][I]"));
+
+        assertFalse(ring.hasDhdSpot());
+        assertEquals(-1, ring.getDhdLayer());
+        assertEquals(0, ring.getDhdPosition().length);
+    }
+
+    @Test
+    void aSignDhdTypeReadsEveryCell()
+    {
+        final DhdShape sign = new DhdShape(dhd());
+
+        assertEquals("TestSign", sign.getName());
+        assertEquals(8, sign.getRange());
+        assertTrue(sign.hasSign());
+        assertEquals(1, sign.getActivation().layer());
+        assertArrayEquals(new int[] {0, 1, 1}, sign.getActivation().position());
+        assertArrayEquals(new int[] {0, 1, 0}, sign.getDialSign().orElseThrow().position());
+        assertArrayEquals(new int[] {0, 0, 1}, sign.getIrisLever().orElseThrow().position());
+        assertArrayEquals(new int[] {0, 1, 2}, sign.getRedstoneDial().orElseThrow().position());
+        assertArrayEquals(new int[] {0, 0, 2}, sign.getRedstoneActivated().orElseThrow().position());
+        assertTrue(sign.getRedstoneSign().isEmpty());
+    }
+
+    @Test
+    void aPlainDhdTypeIsJustTheButtonAndHasNoRangeUnlessItSaysSo()
+    {
+        final DhdShape plain = new DhdShape(new String[] {"Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"});
+
+        assertFalse(plain.hasSign());
+        assertEquals(0, plain.getRange(), "0 means the server's dhd-range applies");
+        assertTrue(plain.getDialSign().isEmpty());
+        assertTrue(plain.getIrisLever().isEmpty());
+        assertTrue(plain.getRedstoneDial().isEmpty());
+        assertArrayEquals(new int[] {0, 0, 0}, plain.getActivation().position());
+    }
+
+    @Test
+    void aDhdTypeMayUseSeveralLayersAndSkipNumbers()
+    {
+        final DhdShape tall = new DhdShape(new String[] {"Name=Deep", "Version=3", "Type=DHD",
+            "Layer#1=", "[S]", "[S]", "Layer#3=", "[S:A]", "[S:D]"});
+
+        assertEquals(3, tall.getActivation().layer());
+        assertEquals(3, tall.getDialSign().orElseThrow().layer());
+        assertNotNull(tall.getLayers().get(1));
+        assertEquals(null, tall.getLayers().get(2));
+    }
+
+    // ---- round trips against the shipped version 2 files ----------------------------------
+
+    private static final Pattern CELL = Pattern.compile("\\[(.+?)\\]");
+
+    /** Rewrites each cell of every row, keeping only the markers {@code keep} says to. */
+    private static String[] rewriteCells(final String[] lines, final java.util.function.Predicate<String> keep)
+    {
+        final String[] out = new String[lines.length];
+        for (int i = 0; i < lines.length; i++)
+        {
+            if (!lines[i].startsWith("["))
+            {
+                out[i] = lines[i];
+                continue;
+            }
+            final StringBuilder row = new StringBuilder();
+            final Matcher m = CELL.matcher(lines[i]);
+            while (m.find())
+            {
+                final List<String> kept = new ArrayList<>();
+                for (final String mod : m.group(1).split(":"))
+                {
+                    if (keep.test(mod))
+                    {
+                        kept.add(mod);
+                    }
+                }
+                row.append('[').append(kept.isEmpty() ? "I" : String.join(":", kept)).append(']');
+            }
+            out[i] = row.toString();
+        }
+        return out;
+    }
+
+    private static boolean notDhdMarker(final String mod)
+    {
+        return !List.of("A", "D", "IA", "RA", "RD", "RS").contains(mod);
+    }
+
+    @Test
+    void everyShippedShapeBecomesARingWithTheSameGeometryOnceItsDhdMarkersAreTaken() throws IOException
+    {
+        for (final String name : ShippedShapes.NAMES)
+        {
+            final String[] v2 = shipped(name);
+            final String[] v3Lines = rewriteCells(v2, ShapeV3GrammarTest::notDhdMarker);
+            for (int i = 0; i < v3Lines.length; i++)
+            {
+                v3Lines[i] = v3Lines[i].equals("Version=2") ? "Version=3" : v3Lines[i];
+            }
+            assertEquals(List.of(), ShapeV3Rules.problems(v3Lines), name);
+
+            final Stargate3DShape old = new Stargate3DShape(v2);
+            final RingShape ring = new RingShape(v3Lines);
+
+            assertEquals(old.getShapeName(), ring.getShapeName(), name);
+            assertArrayEquals(old.getShapeEnterPosition(), ring.getShapeEnterPosition(), name);
+            assertEquals(old.getShapeLayers().size(), ring.getShapeLayers().size(), name);
+            for (int layer = 0; layer < old.getShapeLayers().size(); layer++)
+            {
+                final StargateShapeLayer was = old.getShapeLayers().get(layer);
+                if (was != null)
+                {
+                    final StargateShapeLayer now = ring.getShapeLayers().get(layer);
+                    assertEquals(was.getLayerBlockPositions().size(), now.getLayerBlockPositions().size(), name + " layer " + layer);
+                    assertEquals(was.getLayerPortalPositions().size(), now.getLayerPortalPositions().size(), name + " layer " + layer);
+                    assertEquals(was.getLayerWooshPositions().size(), now.getLayerWooshPositions().size(), name + " layer " + layer);
+                    assertEquals(0, now.getLayerActivationPosition().length, name + ": the DHD's :A is gone");
+                }
+            }
+            assertEquals(ShapeKind.LEGACY, ShapeHeader.read(v2).kind(), name + " itself is still legacy");
+        }
+    }
+
+    @Test
+    void theDhdPillarOfEachSignShapeBecomesADhdTypeWithTheSameCells() throws IOException
+    {
+        for (final String name : new String[] {"StandardSignDial.shape", "MinimalSignDial.shape", "HorizontalSignDial.shape"})
+        {
+            final String[] v2 = shipped(name);
+            final Stargate3DShape old = new Stargate3DShape(v2);
+            final int layer = old.getShapeActivationLayer();
+            final StargateShapeLayer was = old.getShapeLayers().get(layer);
+
+            // The DHD's layer on its own, as the first and only layer of a DHD type.
+            final List<String> rows = new ArrayList<>();
+            boolean inLayer = false;
+            for (final String line : v2)
+            {
+                if (line.startsWith("Layer#"))
+                {
+                    inLayer = line.equals("Layer#" + layer + "=");
+                }
+                else if (inLayer && line.startsWith("["))
+                {
+                    rows.add(line);
+                }
+            }
+            final List<String> text = new ArrayList<>(List.of("Name=" + name, "Version=3", "Type=DHD", "Layer#1="));
+            text.addAll(List.of(rewriteCells(rows.toArray(new String[0]),
+                mod -> List.of("S", "I", "A", "D", "IA", "RA", "RD", "RS").contains(mod))));
+            final String[] lines = text.toArray(new String[0]);
+
+            assertEquals(List.of(), ShapeV3Rules.problems(lines), name);
+            final DhdShape dhd = new DhdShape(lines);
+
+            assertArrayEquals(was.getLayerActivationPosition(), dhd.getActivation().position(), name);
+            assertArrayEquals(was.getLayerDialSignPosition(), dhd.getDialSign().orElseThrow().position(), name);
+            assertArrayEquals(was.getLayerIrisActivationPosition(), dhd.getIrisLever().orElseThrow().position(), name);
+            assertEquals(was.getLayerRedstoneDialActivationPosition().length == 3, dhd.getRedstoneDial().isPresent(), name);
+            assertEquals(was.getLayerRedstoneGateActivatedPosition().length == 3, dhd.getRedstoneActivated().isPresent(), name);
+            assertEquals(was.getLayerRedstoneSignActivationPosition().length == 3, dhd.getRedstoneSign().isPresent(), name);
+        }
+    }
+
+    // ---- legacy untouched, validator, factory ---------------------------------------------
+
+    @Test
+    void everyShippedShapeIsStillLegacyAndStillLoadsThroughTheFactoryAndPassesTheValidator() throws IOException
+    {
+        for (final String name : ShippedShapes.NAMES)
+        {
+            final String[] lines = shipped(name);
+            assertEquals(ShapeKind.LEGACY, ShapeHeader.read(lines).kind(), name);
+            assertTrue(StargateShapeFactory.createShapeFromFile(lines) instanceof Stargate3DShape, name);
+            assertTrue(ShapeFileValidator.validate(lines).isValid(), name);
+        }
+    }
+
+    @Test
+    void theGateShapeFactoryRefusesAVersionThreeFileInsteadOfMisreadingItAsTwoDimensional()
+    {
+        assertThrows(IllegalArgumentException.class, () -> StargateShapeFactory.createShapeFromFile(ring()));
+        assertThrows(IllegalArgumentException.class, () -> StargateShapeFactory.createShapeFromFile(dhd()));
+    }
+
+    @Test
+    void theValidatorJudgesVersionThreeFilesByTheNewRules()
+    {
+        final ShapeFileValidator.Result goodRing = ShapeFileValidator.validate(ring());
+        assertTrue(goodRing.isValid(), goodRing.getProblems().toString());
+        assertEquals("TestRing", goodRing.getShapeName());
+        assertTrue(ShapeFileValidator.validate(dhd()).isValid());
+
+        final ShapeFileValidator.Result badRing = ShapeFileValidator.validate(with(ring(), "[S][P][S]", "[S][S:A][S]"));
+        assertFalse(badRing.isValid());
+        assertTrue(mentions(badRing.getProblems(), ":A", "belongs to a DHD type"));
+
+        final ShapeFileValidator.Result badDhd = ShapeFileValidator.validate(with(dhd(), "[RD][S:A][S:D]", "[RD][S][S:D]"));
+        assertFalse(badDhd.isValid());
+        assertTrue(mentions(badDhd.getProblems(), "needs one :A"));
+
+        assertFalse(ShapeFileValidator.validate(new String[] {"Version=3", "Type=Sign"}).isValid());
+    }
+
+    @Test
+    void aValidVersionThreeShapeIsCheckedButNeverPutInTheGateRegistryByAReload()
+    {
+        final ShapeFileValidator.Result result = StargateShapeRegistry.replaceIfValid(ring());
+
+        assertFalse(result.isValid());
+        assertTrue(mentions(result.getProblems(), "not loaded"));
+        assertFalse(StargateShapeRegistry.isStargateShape("TestRing"));
+    }
+
+    // ---- loaders --------------------------------------------------------------------------
+
+    private static void write(final File dir, final String file, final String... lines) throws IOException
+    {
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        Files.write(new File(dir, file).toPath(), List.of(lines), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void theGateRegistrySkipsVersionThreeFilesAndStillLoadsTheRest() throws IOException
+    {
+        final File dir = new File(tempDir, "gate");
+        write(dir, "AaaRing.shape", ring());
+        write(dir, "AaaDhd.shape", dhd());
+
+        StargateShapeRegistry.loadShapes(dir);
+
+        assertFalse(StargateShapeRegistry.isStargateShape("TestRing"), "a ring is not a gate shape yet");
+        assertFalse(StargateShapeRegistry.isStargateShape("TestSign"));
+        assertTrue(StargateShapeRegistry.isStargateShape("Standard"), "the shipped shapes are untouched");
+        assertTrue(StargateShapeRegistry.getStargateShapes().size() >= 8);
+    }
+
+    @Test
+    void theV3RegistryLoadsRingsAndDhdTypesFromTheirFolders() throws IOException
+    {
+        final File rings = new File(tempDir, "gate");
+        final File dhds = new File(tempDir, "dhd");
+        write(rings, "Legacy.shape", shipped("Standard.shape"));
+        write(rings, "Ring.shape", ring());
+        write(dhds, "Sign.shape", dhd());
+        write(dhds, "Plain.shape", "Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]");
+
+        V3ShapeRegistry.load(rings, dhds);
+
+        assertEquals(java.util.Set.of("TestRing"), V3ShapeRegistry.getRings().keySet(), "the legacy file is left to the gate registry");
+        assertEquals(java.util.Set.of("Plain", "TestSign"), V3ShapeRegistry.getDhds().keySet());
+        assertTrue(V3ShapeRegistry.getDhds().get("TestSign").hasSign());
+    }
+
+    @Test
+    void theV3RegistryStepsOverBadFilesAndMisfiledOnesAndDuplicates() throws IOException
+    {
+        final File rings = new File(tempDir, "gate");
+        final File dhds = new File(tempDir, "dhd");
+        write(rings, "A-bad.shape", with(ring(), "[S][P][S]", "[S][S:A][S]"));
+        write(rings, "B-good.shape", ring());
+        write(rings, "C-dhd-in-the-ring-folder.shape", dhd());
+        write(rings, "D-duplicate.shape", ring());
+        write(dhds, "A-ring-in-the-dhd-folder.shape", ring());
+        write(dhds, "B-legacy.shape", shipped("Standard.shape"));
+        write(dhds, "C-good.shape", dhd());
+        write(dhds, "notes.txt", "not a shape");
+
+        V3ShapeRegistry.load(rings, dhds);
+
+        assertEquals(java.util.Set.of("TestRing"), V3ShapeRegistry.getRings().keySet());
+        assertEquals(java.util.Set.of("TestSign"), V3ShapeRegistry.getDhds().keySet());
+    }
+
+    @Test
+    void aMissingDhdFolderHoldsNoTypesAndIsNotCreated()
+    {
+        final File dhds = new File(tempDir, "dhd");
+
+        V3ShapeRegistry.load(new File(tempDir, "gate"), dhds);
+
+        assertTrue(V3ShapeRegistry.getDhds().isEmpty());
+        assertTrue(V3ShapeRegistry.getRings().isEmpty());
+        assertFalse(dhds.exists(), "piece 1 creates no folder");
+    }
+
+    @Test
+    void loadingAgainReplacesWhatWasLoaded() throws IOException
+    {
+        final File dhds = new File(tempDir, "dhd");
+        write(dhds, "Sign.shape", dhd());
+        V3ShapeRegistry.load(new File(tempDir, "gate"), dhds);
+        assertEquals(1, V3ShapeRegistry.getDhds().size());
+
+        assertTrue(new File(dhds, "Sign.shape").delete());
+        V3ShapeRegistry.load(new File(tempDir, "gate"), dhds);
+
+        assertTrue(V3ShapeRegistry.getDhds().isEmpty());
+    }
+}

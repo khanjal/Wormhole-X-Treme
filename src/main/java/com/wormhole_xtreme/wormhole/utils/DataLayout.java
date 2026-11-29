@@ -86,6 +86,12 @@ public final class DataLayout
         return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, "shapes", "gate");
     }
 
+    /** @return the directory {@code Version=3} DHD types are read from; not created until something is put there */
+    public static File dhdShapes()
+    {
+        return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, "shapes", "dhd");
+    }
+
     /** @return the directory mirror presets are read from */
     public static File mirrorShapes()
     {
