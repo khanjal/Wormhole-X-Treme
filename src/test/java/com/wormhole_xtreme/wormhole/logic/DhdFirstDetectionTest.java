@@ -895,4 +895,28 @@ class DhdFirstDetectionTest
         assertNotNull(outcome.gate(), outcome.ambiguity());
         assertTrue(reads.get() < DhdFirstDetection.READ_BUDGET, "and inside the read budget: " + reads.get());
     }
+
+    private static final String[] RING_LIT = {
+        "Name=Ring5", "Version=3", "GateShape=", "",
+        "Layer#1=",
+        "[S][S:L#1][S][S:L#2][S]",
+        "[S][P][P][P][S]",
+        "[S][P][P][P][S]",
+        "[S][P][P][P][S]",
+        "[S][S][S:EP][S][S]", ""};
+
+    @Test
+    void aRingWhoseLitCellsAreBuiltInTheChevronMaterialIsStillFound() throws Exception
+    {
+        MaterialGroupRegistry.load(Map.of("Standard", Map.of("structure", "OBSIDIAN", "chevron", "REDSTONE_LAMP", "portal", "WATER", "light", "GLOWSTONE", "iris", "STONE")));
+        load(RING_LIT, PLAIN);
+        buildRing(0, 64, 100);
+        placed.put(key(1, 68, 100), Material.REDSTONE_LAMP);   // lit cells, as a builder with chevrons makes them
+        placed.put(key(3, 68, 100), Material.REDSTONE_LAMP);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), "the pruning accepts what StargateHelper.cellMatches accepts: " + outcome.ambiguity());
+        assertEquals(16, outcome.gate().getGateStructureBlocks().size());
+    }
 }
