@@ -203,9 +203,11 @@ final class ShippedShapes
      *            the gate shapes folder
      * @param ringNames
      *            the file names that become rings
+     * @param shipped
+     *            every {@code <file> <sha-256>} line the shipped list holds
      * @return the names of the edited legacy copies, in the order given
      */
-    static List<String> editedLegacyCopies(final File directory, final List<String> ringNames)
+    static List<String> editedLegacyCopies(final File directory, final List<String> ringNames, final Set<String> shipped)
     {
         final List<String> found = new java.util.ArrayList<>();
         for (final String name : ringNames)
@@ -220,7 +222,10 @@ final class ShippedShapes
                 final String text = Files.readString(file.toPath(), StandardCharsets.UTF_8);
                 final String bundled = bundled(name);
                 final boolean legacy = ShapeHeader.read(text.split("\\R", -1)).kind() == ShapeKind.LEGACY;
-                if (legacy && (bundled == null || !hash(text).equals(hash(bundled))))
+                // A copy some release shipped was never edited (the start may have skipped updating it because
+                // its .old is somebody's own), so it is not reported as an edit.
+                if (legacy && (bundled == null || !hash(text).equals(hash(bundled)))
+                    && !shipped.contains(name + " " + hash(text)))
                 {
                     found.add(name);
                 }
@@ -254,7 +259,7 @@ final class ShippedShapes
      */
     static void noteLegacyCopies(final File directory, final List<String> ringNames)
     {
-        for (final String name : editedLegacyCopies(directory, ringNames))
+        for (final String name : editedLegacyCopies(directory, ringNames, shippedVersions()))
         {
             WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
                 + " is an edited copy that keeps working as a legacy shape, with its DHD built in. "

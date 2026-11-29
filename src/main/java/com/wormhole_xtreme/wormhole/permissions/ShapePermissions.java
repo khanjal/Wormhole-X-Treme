@@ -42,10 +42,10 @@ public final class ShapePermissions
      * Words after {@code wormhole.build.} that are nodes already: a shape called "Preview" would
      * otherwise be built by anybody who may preview. Such a shape has no node of its own.
      */
-    private static final Set<String> TAKEN = Set.of("preview", "mindistance", "dhd");
+    private static final Set<String> TAKEN = Set.of("preview", "mindistance");
 
-    /** What a DHD type's build node begins with: {@code wormhole.build.dhd.<type>} (plan #46, decision 10). */
-    static final String DHD_PREFIX = "wormhole.build.dhd.";
+    /** What a DHD type's build node begins with: {@code wormhole.build-dhd.<type>} (plan #46, decision 10). A dash, not a dot: a shape's node word has no dash, so no shape's name can ever reach this prefix, and a server's own shape called "dhd" keeps its {@code wormhole.build.dhd}. */
+    static final String DHD_PREFIX = "wormhole.build-dhd.";
 
     /** As {@link #TAKEN}, after {@code wormhole.use.}. */
     private static final Set<String> TAKEN_USE = Set.of("sign", "dialer", "compass");
