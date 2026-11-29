@@ -130,40 +130,44 @@ public final class DhdShape
     {
         int height = -1;
         int width = -1;
-        int i = 0;
-        while (i < fileLines.length)
+        for (int i = 0; i < fileLines.length; i++)
         {
             final Matcher header = LAYER_HEADER.matcher(fileLines[i]);
-            i++;
-            if (!header.matches())
+            if (header.matches())
             {
-                continue;
-            }
-            final List<String> rows = new ArrayList<>();
-            while (i < fileLines.length && (fileLines[i].trim().startsWith("[") || fileLines[i].trim().startsWith("#")))
-            {
-                if (!fileLines[i].trim().startsWith("#"))
+                // The rules guarantee the rows follow the header directly, from the first column, with nothing between.
+                final List<String> rows = rowsAfter(fileLines, i + 1);
+                if (height < 0)
                 {
-                    rows.add(fileLines[i].trim());
+                    height = rows.size();
+                    width = cellsIn(rows.get(0));
                 }
-                i++;
+                store(Integer.parseInt(header.group(1)), rows, height, width);
             }
-            if (height < 0)
-            {
-                height = rows.size();
-                width = cellsIn(rows.get(0));
-            }
-            final int layer = Integer.parseInt(header.group(1));
-            if (layer < 1 || layer > ShapeV3Rules.MAX_LAYER)
-            {
-                throw new IllegalArgumentException("Layer#" + layer + "= is out of range");
-            }
-            while (layers.size() <= layer)
-            {
-                layers.add(null);
-            }
-            layers.set(layer, new StargateShapeLayer(rows.toArray(new String[0]), height, width));
         }
+    }
+
+    private static List<String> rowsAfter(final String[] fileLines, final int from)
+    {
+        final List<String> rows = new ArrayList<>();
+        for (int j = from; j < fileLines.length && fileLines[j].startsWith("["); j++)
+        {
+            rows.add(fileLines[j]);
+        }
+        return rows;
+    }
+
+    private void store(final int layer, final List<String> rows, final int height, final int width)
+    {
+        if (layer < 1 || layer > ShapeV3Rules.MAX_LAYER)
+        {
+            throw new IllegalArgumentException("Layer#" + layer + "= is out of range");
+        }
+        while (layers.size() <= layer)
+        {
+            layers.add(null);
+        }
+        layers.set(layer, new StargateShapeLayer(rows.toArray(new String[0]), height, width));
     }
 
     private static int cellsIn(final String row)
