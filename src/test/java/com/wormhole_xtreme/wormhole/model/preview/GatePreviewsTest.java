@@ -228,19 +228,6 @@ class GatePreviewsTest
                 (standing.get(List.of(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2))) == null) ? Material.AIR
                     : standing.get(List.of(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)))));
             final List<Integer> at = List.of(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
-            final int bx = at.get(0);
-            final int by = at.get(1);
-            final int bz = at.get(2);
-            when(block.getX()).thenReturn(bx);
-            when(block.getY()).thenReturn(by);
-            when(block.getZ()).thenReturn(bz);
-            when(block.getWorld()).thenReturn(world);
-            when(block.getLocation()).thenReturn(new Location(world, bx, by, bz));
-            when(block.getRelative(any(BlockFace.class))).thenAnswer(r ->
-            {
-                final BlockFace face = r.getArgument(0, BlockFace.class);
-                return world.getBlockAt(bx + face.getModX(), by + face.getModY(), bz + face.getModZ());
-            });
             // AIR rather than null where nothing stands: that is what a real block answers, and
             // the layering asks whether a cell is air before drawing into it.
             when(block.getType()).thenReturn(standing.getOrDefault(at, Material.AIR));
@@ -5485,10 +5472,35 @@ class GatePreviewsTest
         // A search reads tens of thousands of blocks, and a Mockito mock for each is far too slow: these tests
         // read the world through light blocks that answer from the same map.
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
-            lightBlock(inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class), inv.getArgument(2, Integer.class)));
+            lightBlock(world, inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class), inv.getArgument(2, Integer.class)));
     }
 
-    private Block lightBlock(final int x, final int y, final int z)
+    /**
+     * A world that answers from the same map without Mockito: a mock records every call it takes, and a search
+     * makes hundreds of thousands, which a static seam then keeps alive for the rest of the run.
+     */
+    private World lightWorld()
+    {
+        final World[] self = new World[1];
+        final WorldBorder border = mock(WorldBorder.class);
+        when(border.isInside(any(Location.class))).thenReturn(true);
+        self[0] = (World) java.lang.reflect.Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[] {World.class},
+            (proxy, method, args) -> switch (method.getName())
+            {
+                case "getBlockAt" -> lightBlock(self[0], (Integer) args[0], (Integer) args[1], (Integer) args[2]);
+                case "isChunkLoaded" -> true;
+                case "getMinHeight" -> -64;
+                case "getMaxHeight" -> 320;
+                case "getWorldBorder" -> border;
+                case "getName" -> "light";
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "equals" -> proxy == args[0];
+                default -> null;
+            });
+        return self[0];
+    }
+
+    private Block lightBlock(final World in, final int x, final int y, final int z)
     {
         final List<Integer> at = List.of(x, y, z);
         return (Block) java.lang.reflect.Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[] {Block.class},
@@ -5497,8 +5509,8 @@ class GatePreviewsTest
                 case "getX" -> x;
                 case "getY" -> y;
                 case "getZ" -> z;
-                case "getWorld" -> world;
-                case "getLocation" -> new Location(world, x, y, z);
+                case "getWorld" -> in;
+                case "getLocation" -> new Location(in, x, y, z);
                 case "getType" -> standing.getOrDefault(at, Material.AIR);
                 case "getBlockData" -> GatePreviews.blockData.apply(standing.getOrDefault(at, Material.AIR));
                 case "setBlockData" ->
@@ -5516,7 +5528,7 @@ class GatePreviewsTest
                 case "getRelative" ->
                 {
                     final BlockFace face = (BlockFace) args[0];
-                    yield world.getBlockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
+                    yield in.getBlockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
                 }
                 case "hashCode" -> at.hashCode();
                 case "equals" -> args[0] instanceof Block other && other.getX() == x && other.getY() == y && other.getZ() == z;
@@ -5534,6 +5546,7 @@ class GatePreviewsTest
     {
         obsidianFramesAreFindable();
         loadVersionThree();
+        final World light = lightWorld();
         for (final String ringName : new String[] {"Ring5", "Deep"})
         {
             for (final String dhdName : new String[] {"Plain", "Sign"})
@@ -5547,7 +5560,7 @@ class GatePreviewsTest
                     final String what = ringName + " + " + dhdName + " looking " + looking;
                     final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
 
-                    final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+                    final GatePreviews.Placed placed = GatePreviews.placeRingAt(light, ring, dhd, null, at);
 
                     assertEquals(GatePreviews.Outcome.PLACED, placed.outcome(), what);
                     assertEquals(dhdName, placed.gate().getDhdType(), what);
@@ -5624,11 +5637,12 @@ class GatePreviewsTest
         loadVersionThree();
         final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
         final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final World light = lightWorld();
         for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.SOUTH})
         {
             standing.clear();
             final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
-            final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+            final GatePreviews.Placed placed = GatePreviews.placeRingAt(light, ring, dhd, null, at);
             assertEquals(at.ring().facing(), placed.gate().getGateFacing(), looking.toString());
         }
     }
