@@ -26,7 +26,10 @@ public class RingShape extends Stargate3DShape
      */
     public RingShape(final String[] fileLines)
     {
-        super(ShapeV3Rules.requireValid(fileLines, ShapeKind.RING));
+        super(endedByBlankLine(ShapeV3Rules.requireValid(fileLines, ShapeKind.RING)));
+        // The header's name is the one the registry keys by and the rules checked; the legacy
+        // reader takes the last Name= untrimmed and misses "Name = X", so a ring says it outright.
+        setShapeName(ShapeHeader.read(fileLines).name());
         int layer = -1;
         int[] position = {};
         for (int i = 0; i < getShapeLayers().size(); i++)
@@ -40,6 +43,17 @@ public class RingShape extends Stargate3DShape
         }
         dhdLayer = layer;
         dhdPosition = position;
+    }
+
+    /**
+     * The legacy layer reader looks one line past the last row, so a file whose last line is a row
+     * would run off its end; a ring is read with a blank line added, which every rule treats as nothing.
+     */
+    private static String[] endedByBlankLine(final String[] fileLines)
+    {
+        final String[] out = java.util.Arrays.copyOf(fileLines, fileLines.length + 1);
+        out[fileLines.length] = "";
+        return out;
     }
 
     /** @return the layer holding {@code :DHD}, or -1 if the ring does not say where a DHD goes */

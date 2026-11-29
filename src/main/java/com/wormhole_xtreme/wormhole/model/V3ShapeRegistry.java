@@ -7,9 +7,8 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Level;
 
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
@@ -31,28 +30,29 @@ public final class V3ShapeRegistry
 {
     private static final String SHAPE_SUFFIX = ".shape";
 
-    private static final ConcurrentMap<String, RingShape> RINGS = new ConcurrentHashMap<>();
-    private static final ConcurrentMap<String, DhdShape> DHDS = new ConcurrentHashMap<>();
+    /** Whole maps, swapped in one assignment, so a reader never sees a half-loaded registry. */
+    private static volatile Map<String, RingShape> rings = Map.of();
+    private static volatile Map<String, DhdShape> dhds = Map.of();
 
     private V3ShapeRegistry() {}
 
     /** @return the loaded rings by name; read-only */
     public static Map<String, RingShape> getRings()
     {
-        return Collections.unmodifiableMap(RINGS);
+        return rings;
     }
 
     /** @return the loaded DHD types by name; read-only */
     public static Map<String, DhdShape> getDhds()
     {
-        return Collections.unmodifiableMap(DHDS);
+        return dhds;
     }
 
     /** Forgets everything loaded. */
     public static void clear()
     {
-        RINGS.clear();
-        DHDS.clear();
+        rings = Map.of();
+        dhds = Map.of();
     }
 
     /** Reloads from the server's own {@code shapes/gate/} and {@code shapes/dhd/}. */
@@ -71,15 +71,18 @@ public final class V3ShapeRegistry
      */
     public static void load(final File ringDirectory, final File dhdDirectory)
     {
-        clear();
+        final Map<String, RingShape> newRings = new LinkedHashMap<>();
+        final Map<String, DhdShape> newDhds = new LinkedHashMap<>();
         for (final File file : shapeFilesIn(ringDirectory))
         {
-            loadRing(file);
+            loadRing(file, newRings);
         }
         for (final File file : shapeFilesIn(dhdDirectory))
         {
-            loadDhd(file);
+            loadDhd(file, newDhds);
         }
+        rings = Collections.unmodifiableMap(newRings);
+        dhds = Collections.unmodifiableMap(newDhds);
     }
 
     private static File[] shapeFilesIn(final File directory)
@@ -93,7 +96,7 @@ public final class V3ShapeRegistry
         return files;
     }
 
-    private static void loadRing(final File file)
+    private static void loadRing(final File file, final Map<String, RingShape> into)
     {
         try
         {
@@ -101,7 +104,8 @@ public final class V3ShapeRegistry
             final ShapeHeader header = ShapeHeader.read(lines);
             if (header.kind() == ShapeKind.RING)
             {
-                register(RINGS, new RingShape(lines), header.name(), file);
+                final RingShape ring = new RingShape(lines);
+                register(into, ring, ring.getShapeName(), file);
             }
             else if (header.kind() == ShapeKind.DHD)
             {
@@ -114,7 +118,7 @@ public final class V3ShapeRegistry
         }
     }
 
-    private static void loadDhd(final File file)
+    private static void loadDhd(final File file, final Map<String, DhdShape> into)
     {
         try
         {
@@ -122,7 +126,7 @@ public final class V3ShapeRegistry
             if (ShapeHeader.read(lines).kind() == ShapeKind.DHD)
             {
                 final DhdShape dhd = new DhdShape(lines);
-                register(DHDS, dhd, dhd.getName(), file);
+                register(into, dhd, dhd.getName(), file);
             }
             else
             {
@@ -135,7 +139,7 @@ public final class V3ShapeRegistry
         }
     }
 
-    private static <T> void register(final ConcurrentMap<String, T> map, final T shape, final String name, final File file)
+    private static <T> void register(final Map<String, T> map, final T shape, final String name, final File file)
     {
         if (map.putIfAbsent(name, shape) != null)
         {

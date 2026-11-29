@@ -1,6 +1,7 @@
 package com.wormhole_xtreme.wormhole.model;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +26,9 @@ public final class ShapeV3Rules
 {
     /** The hard ceiling on a DHD type's {@code RANGE=}, in blocks (plan #46, "Near"; a proposal). */
     public static final int MAX_RANGE = 32;
+
+    /** The highest {@code Layer#N} a version 3 file may use (a proposal; the deepest shipped shape has 15). */
+    public static final int MAX_LAYER = 32;
 
     private static final Pattern CELL = Pattern.compile("\\[(.+?)\\]");
     private static final Pattern LAYER_HEADER = Pattern.compile("Layer#(\\d+)=");
@@ -97,6 +101,7 @@ public final class ShapeV3Rules
         {
             problems.add("no Name= line");
         }
+        checkKeyCase(fileLines, problems);
         final Scan scan = scan(fileLines, problems);
         if (scan.layerRows.isEmpty())
         {
@@ -104,6 +109,7 @@ public final class ShapeV3Rules
         }
         if (header.kind() == ShapeKind.RING)
         {
+            checkGateShapeLine(fileLines, problems);
             checkRing(scan, problems);
         }
         else
@@ -133,41 +139,151 @@ public final class ShapeV3Rules
     private static Scan scan(final String[] fileLines, final List<String> problems)
     {
         final Scan scan = new Scan();
+        final Set<Integer> numbers = new HashSet<>();
         String layer = null;
+        boolean open = false;
         int row = 0;
         int width = -1;
         int firstLayerRows = -1;
+        for (int n = 0; n < fileLines.length; n++)
+        {
+            final String raw = fileLines[n];
+            final String line = raw.trim();
+            final String at = "line " + (n + 1);
+            if (raw.startsWith("["))
+            {
+                if (open)
+                {
+                    row++;
+                    width = scanRow(scan, line, layer + " row " + row, width, problems);
+                }
+                else
+                {
+                    problems.add(at + ": a row of cells outside a layer; rows must follow their Layer#N= line directly");
+                }
+            }
+            else if (line.startsWith("["))
+            {
+                problems.add(at + ": a row of cells must start in the first column");
+            }
+            else if (raw.startsWith("Layer"))
+            {
+                if (open)
+                {
+                    firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
+                }
+                final Matcher header = LAYER_HEADER.matcher(line);
+                if (header.matches())
+                {
+                    layer = "Layer#" + header.group(1);
+                    checkLayerNumber(header.group(1), numbers, at, problems);
+                    open = true;
+                    row = 0;
+                }
+                else
+                {
+                    problems.add(at + ": \"" + line + "\" is not a layer header; write Layer#N=");
+                    open = false;
+                }
+            }
+            else if (open)
+            {
+                if (raw.startsWith("#"))
+                {
+                    problems.add(at + ": a comment inside " + layer + "; put it before the Layer#N= line or after a blank line");
+                }
+                else
+                {
+                    firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
+                    open = false;
+                }
+            }
+        }
+        if (open)
+        {
+            closeLayer(scan, layer, row, firstLayerRows, problems);
+        }
+        return scan;
+    }
+
+    private static void checkLayerNumber(final String digits, final Set<Integer> numbers, final String at,
+        final List<String> problems)
+    {
+        int number = -1;
+        try
+        {
+            number = Integer.parseInt(digits);
+        }
+        catch (final NumberFormatException e)
+        {
+            // Left at -1: out of range.
+        }
+        if (number < 1 || number > MAX_LAYER)
+        {
+            problems.add(at + ": Layer#" + digits + "= is out of range; layers are numbered 1 to " + MAX_LAYER);
+        }
+        else if (!numbers.add(number))
+        {
+            problems.add(at + ": Layer#" + number + "= appears more than once");
+        }
+    }
+
+    /** Keys a version 3 header reads, which like every key in a shape file are case-sensitive. */
+    private static final List<String> HEADER_KEYS = List.of("Name", "Version", "Type", "RANGE", "GateShape");
+
+    private static void checkKeyCase(final String[] fileLines, final List<String> problems)
+    {
         for (final String raw : fileLines)
         {
-            final String line = raw.trim();
-            if (line.startsWith("#"))
+            if (raw.startsWith("#") || raw.trim().startsWith("["))
             {
                 continue;
             }
-            final Matcher header = LAYER_HEADER.matcher(line);
-            if (header.matches())
+            final String setting = Stargate3DShape.normaliseSetting(raw);
+            final int eq = setting.indexOf('=');
+            if (eq > 0)
             {
-                firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
-                layer = "Layer#" + header.group(1);
-                row = 0;
-            }
-            else if (line.startsWith("[") && layer != null)
-            {
-                row++;
-                width = scanRow(scan, line, layer + " row " + row, width, problems);
+                final String key = setting.substring(0, eq);
+                for (final String known : HEADER_KEYS)
+                {
+                    if (known.equalsIgnoreCase(key) && !known.equals(key))
+                    {
+                        problems.add("\"" + key + "=\" is not read: keys are case-sensitive, write " + known + "=");
+                    }
+                }
             }
         }
-        closeLayer(scan, layer, row, firstLayerRows, problems);
-        return scan;
+    }
+
+    /** A ring's grid is measured from a line that reads exactly {@code GateShape=}, ahead of the layers. */
+    private static void checkGateShapeLine(final String[] fileLines, final List<String> problems)
+    {
+        int gateShape = -1;
+        int firstLayer = -1;
+        for (int i = 0; i < fileLines.length; i++)
+        {
+            if (gateShape < 0 && fileLines[i].equals("GateShape="))
+            {
+                gateShape = i;
+            }
+            if (firstLayer < 0 && fileLines[i].startsWith("Layer"))
+            {
+                firstLayer = i;
+            }
+        }
+        if (gateShape < 0)
+        {
+            problems.add("no GateShape= line; a ring needs one, reading exactly GateShape= with nothing after the =");
+        }
+        else if (firstLayer >= 0 && gateShape > firstLayer)
+        {
+            problems.add("GateShape= comes after the first layer; it must come before Layer#1=");
+        }
     }
 
     private static int closeLayer(final Scan scan, final String layer, final int rows, final int firstLayerRows,
         final List<String> problems)
     {
-        if (layer == null)
-        {
-            return firstLayerRows;
-        }
         scan.layerRows.put(layer, rows);
         if (rows == 0)
         {

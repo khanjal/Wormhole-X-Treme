@@ -599,4 +599,108 @@ class ShapeV3GrammarTest
 
         assertTrue(V3ShapeRegistry.getDhds().isEmpty());
     }
+
+    // ---- review fixes ---------------------------------------------------------------------
+
+    @Test
+    void aRingIsRegisteredUnderTheNameItSaysItHas() throws IOException
+    {
+        final File rings = new File(tempDir, "gate");
+        // The legacy reader takes the last Name= and does not read "Name = X" at all.
+        write(rings, "A.shape", "Name=First", "Name=Second", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
+        write(rings, "B.shape", "Name = Spaced ", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
+
+        V3ShapeRegistry.load(rings, new File(tempDir, "dhd"));
+
+        assertEquals(java.util.Set.of("First", "Spaced"), V3ShapeRegistry.getRings().keySet());
+        for (final Map.Entry<String, RingShape> e : V3ShapeRegistry.getRings().entrySet())
+        {
+            assertEquals(e.getKey(), e.getValue().getShapeName());
+        }
+    }
+
+    @Test
+    void whatPassesTheRulesIsWhatTheReadersSee()
+    {
+        // A blank line, a setting or a comment inside a layer ended it for the readers but not the rules.
+        final String[] blank = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[I]", "", "[S:A]"};
+        assertTrue(mentions(ShapeV3Rules.problems(blank), "line 7", "outside a layer"), ShapeV3Rules.problems(blank).toString());
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(blank));
+
+        final String[] setting = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[I]", "RANGE=4", "[S:A]"};
+        assertFalse(ShapeV3Rules.problems(setting).isEmpty());
+
+        final String[] indented = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[I]", "  [S:A]"};
+        assertTrue(mentions(ShapeV3Rules.problems(indented), "first column"));
+
+        final String[] comment = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[I]", "# hi", "[S:A]"};
+        assertTrue(mentions(ShapeV3Rules.problems(comment), "comment inside Layer#1"));
+
+        final String[] gap = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "", "[S:A]"};
+        assertFalse(ShapeV3Rules.problems(gap).isEmpty(), "a blank line straight after the header leaves the layer empty");
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(gap));
+
+        final String[] ringBlank = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S]", "", "[S:EP]"};
+        assertFalse(ShapeV3Rules.problems(ringBlank).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(ringBlank));
+    }
+
+    @Test
+    void aRingNeedsItsGateShapeLineAheadOfTheLayers()
+    {
+        final String[] none = {"Name=R", "Version=3", "Layer#1=", "[S:EP]"};
+        assertTrue(mentions(ShapeV3Rules.problems(none), "no GateShape="));
+        final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new RingShape(none));
+        assertTrue(e.getMessage().contains("GateShape="), e.getMessage());
+        assertFalse(e.getMessage().contains("Index"), e.getMessage());
+
+        final String[] late = {"Name=R", "Version=3", "Layer#1=", "[S:EP]", "", "GateShape="};
+        assertTrue(mentions(ShapeV3Rules.problems(late), "after the first layer"));
+
+        assertTrue(mentions(ShapeV3Rules.problems(new String[] {"Name=R", "Version=3", "GateShape = ", "Layer#1=", "[S:EP]"}),
+            "no GateShape="), "the legacy reader needs the exact line");
+        assertFalse(mentions(ShapeV3Rules.problems(new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"}), "GateShape"),
+            "a DHD type needs none");
+    }
+
+    @Test
+    void layerNumbersAreBoundedAndUnique()
+    {
+        for (final String bad : new String[] {"Layer#0=", "Layer#33=", "Layer#99999999999="})
+        {
+            final List<String> d = ShapeV3Rules.problems(new String[] {"Name=T", "Version=3", "Type=DHD", bad, "[S:A]"});
+            assertTrue(mentions(d, "out of range", "1 to 32"), bad + d);
+            final List<String> r = ShapeV3Rules.problems(new String[] {"Name=R", "Version=3", "GateShape=", bad, "[S:EP]"});
+            assertTrue(mentions(r, "out of range"), bad + r);
+        }
+        final String[] twice = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S]", "", "Layer#1=", "[S:A]"};
+        assertTrue(mentions(ShapeV3Rules.problems(twice), "Layer#1= appears more than once"));
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(twice));
+        assertEquals(List.of(), ShapeV3Rules.problems(new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#32=", "[S:A]"}));
+    }
+
+    @Test
+    void headerKeysAreCaseSensitiveAsInVersionTwoAndAWrongCaseIsSaidOutright()
+    {
+        final String[] lines = {"Name=T", "Version=3", "type=DHD", "Layer#1=", "[S:A]"};
+        assertTrue(mentions(ShapeV3Rules.problems(lines), "\"type=\"", "case-sensitive", "Type="), ShapeV3Rules.problems(lines).toString());
+        assertTrue(mentions(ShapeV3Rules.problems(with(dhd(), "RANGE=8", "range=8")), "case-sensitive", "RANGE="));
+        assertTrue(mentions(ShapeV3Rules.problems(with(ring(), "Name=TestRing", "name=TestRing")), "case-sensitive", "Name="));
+    }
+
+    @Test
+    void loadingSwapsInNewMapsAndLeavesOneAlreadyHandedOutAlone() throws IOException
+    {
+        final File dhds = new File(tempDir, "dhd");
+        write(dhds, "Sign.shape", dhd());
+        V3ShapeRegistry.load(new File(tempDir, "gate"), dhds);
+        final Map<String, DhdShape> before = V3ShapeRegistry.getDhds();
+        assertEquals(1, before.size());
+
+        assertTrue(new File(dhds, "Sign.shape").delete());
+        V3ShapeRegistry.load(new File(tempDir, "gate"), dhds);
+
+        assertEquals(1, before.size(), "a map a reader holds is never half-refilled");
+        assertTrue(V3ShapeRegistry.getDhds().isEmpty());
+    }
 }
