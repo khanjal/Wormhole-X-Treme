@@ -792,6 +792,24 @@ public final class ShapeV3Rules
         {
             problems.add("more than one :DHD (found " + scan.count("DHD") + "); a ring has at most one");
         }
+        if (!hasUnlitFrameCell(scan))
+        {
+            problems.add("a ring needs at least one frame cell [S] that is not lit ([S:L#n]): a lit cell may be built in "
+                + "the chevron material, so the search for the ring from its DHD cannot start from one");
+        }
+    }
+
+    /** Whether any cell is a frame cell ([S]) with no light marker ([L#n]). */
+    private static boolean hasUnlitFrameCell(final Scan scan)
+    {
+        for (final Set<String> tokens : scan.cells.values())
+        {
+            if (tokens.contains("S") && tokens.stream().noneMatch(t -> t.startsWith("L#")))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void checkDhd(final Scan scan, final List<String> problems)

@@ -10,6 +10,7 @@ import org.bukkit.block.sign.Side;
 
 import com.wormhole_xtreme.wormhole.model.MaterialGroup;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
@@ -307,11 +308,11 @@ public final class StargateHelper
         for (int layerIdx = 1; layerIdx < shapeLayers.size(); layerIdx++)
         {
             final StargateShapeLayer layer = shapeLayers.get(layerIdx);
-            if (layer == null || layer.getLayerBlockPositions().isEmpty())
+            final Integer[] pos = layer == null ? null : paletteCell(layer, shape instanceof RingShape);
+            if (pos == null)
             {
                 continue;
             }
-            final Integer[] pos = layer.getLayerBlockPositions().get(0);
             final Block cell = frame.blockAt(layerIdx, pos);
             final Material found = cell.getType();
 
@@ -328,6 +329,22 @@ public final class StargateHelper
             return null;
         }
         return shapeMaterial;
+    }
+
+    /**
+     * The frame cell whose block says which palette a gate is built from: the layer's first. For a version 3 ring,
+     * the first that is not lit, since a lit cell may be built in the chevron material instead of the frame's.
+     *
+     * @return the cell, or null if the layer has none
+     */
+    private static Integer[] paletteCell(final StargateShapeLayer layer, final boolean ring)
+    {
+        if (!ring)
+        {
+            return layer.getLayerBlockPositions().isEmpty() ? null : layer.getLayerBlockPositions().get(0);
+        }
+        final Set<Long> lit = lightCells(layer);
+        return layer.getLayerBlockPositions().stream().filter(p -> !lit.contains(cellKey(p))).findFirst().orElse(null);
     }
 
     /**
