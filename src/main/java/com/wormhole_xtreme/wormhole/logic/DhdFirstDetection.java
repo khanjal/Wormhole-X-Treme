@@ -810,31 +810,42 @@ public final class DhdFirstDetection
         {
             for (final int[] c : candidates)
             {
-                // The cheap checks below cost no reads, but they are work all the same, and with many ring files it
-                // adds up: it is capped too, and ends the search as the attempts cap does.
-                if (++s.work > maxWork)
-                {
-                    s.cut = true;
-                    return false;
-                }
                 final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], facing);
-                // Cheap rejections first, from what the scan already holds and without a read, so a floor of the
-                // ring's own frame material is not an attempt at every block of it.
-                if (!notBehind(grid, s.holder) || !samplesStand(grid, sample, s.standing, s.holder, s.radius))
+                if (!tryCandidate(s, ring, sample, grid, c, found))
                 {
-                    continue;
-                }
-                if (++s.attempts > maxAttempts)
-                {
-                    s.cut = true;
                     return false;
-                }
-                final Placement placement = tryPlace(s, ring, grid, c);
-                if (placement != null)
-                {
-                    keep(s, found, ring.getShapeName() + "|" + placement.frame(), placement);
                 }
             }
+        }
+        return true;
+    }
+
+    /** One ring at one candidate and facing; false once the search has been cut short. */
+    private static boolean tryCandidate(final Search s, final RingShape ring, final List<int[]> sample, final GateGrid grid,
+        final int[] anchor, final Map<String, Placement> found)
+    {
+        // The cheap checks below cost no reads, but they are work all the same, and with many ring files it adds up:
+        // it is capped too, and ends the search as the attempts cap does.
+        if (++s.work > maxWork)
+        {
+            s.cut = true;
+            return false;
+        }
+        // Cheap rejections first, from what the scan already holds and without a read, so a floor of the
+        // ring's own frame material is not an attempt at every block of it.
+        if (!notBehind(grid, s.holder) || !samplesStand(grid, sample, s.standing, s.holder, s.radius))
+        {
+            return true;
+        }
+        if (++s.attempts > maxAttempts)
+        {
+            s.cut = true;
+            return false;
+        }
+        final Placement placement = tryPlace(s, ring, grid, anchor);
+        if (placement != null)
+        {
+            keep(s, found, ring.getShapeName() + "|" + placement.frame(), placement);
         }
         return true;
     }
