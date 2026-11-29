@@ -358,8 +358,8 @@ class ShapePermissionsTest
         assertEquals("wormhole.build.dhd", ShapePermissions.buildNode("Dhd"));
         assertEquals("wormhole.build.dhd", ShapePermissions.buildNode("DHD"));
         assertEquals("wormhole.use.dhd", ShapePermissions.useNode("Dhd"));
-        final org.bukkit.entity.Player player = org.mockito.Mockito.mock(org.bukkit.entity.Player.class);
-        org.mockito.Mockito.when(player.hasPermission("wormhole.build.dhd")).thenReturn(true);
+        final org.bukkit.entity.Player player = mock(org.bukkit.entity.Player.class);
+        when(player.hasPermission("wormhole.build.dhd")).thenReturn(true);
         final com.wormhole_xtreme.wormhole.model.Stargate gate = new com.wormhole_xtreme.wormhole.model.Stargate();
         final com.wormhole_xtreme.wormhole.model.StargateShape shape = new com.wormhole_xtreme.wormhole.model.StargateShape();
         shape.setShapeName("Dhd");

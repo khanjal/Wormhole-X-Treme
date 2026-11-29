@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -209,7 +211,7 @@ class ButtonLeverHitTest
             GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonInStone(true)));
 
             verify(player).sendMessage(contains("run out. Run /wormhole complete again"));
-            org.mockito.Mockito.verify(player, org.mockito.Mockito.never()).sendMessage(contains("No gate detected"));
+            verify(player, never()).sendMessage(contains("No gate detected"));
         }
         finally
         {
@@ -231,7 +233,7 @@ class ButtonLeverHitTest
             GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonInStone(false)));
 
             verify(player).sendMessage(contains("No gate detected"));
-            org.mockito.Mockito.verify(player, org.mockito.Mockito.never()).sendMessage(contains("run out"));
+            verify(player, never()).sendMessage(contains("run out"));
         }
         finally
         {
@@ -269,8 +271,8 @@ class ButtonLeverHitTest
             GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, button));
 
             verify(player).sendMessage(contains("You lack the permissions"));
-            org.mockito.Mockito.verify(player, org.mockito.Mockito.never()).sendMessage(contains("No gate detected"));
-            org.mockito.Mockito.verify(player, org.mockito.Mockito.times(1)).sendMessage(org.mockito.ArgumentMatchers.anyString());
+            verify(player, never()).sendMessage(contains("No gate detected"));
+            verify(player, times(1)).sendMessage(org.mockito.ArgumentMatchers.anyString());
         }
         finally
         {

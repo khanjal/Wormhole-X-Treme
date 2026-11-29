@@ -263,8 +263,7 @@ public final class GatePreviews
             java.util.Set<String> frame, String dhdType, BlockFace ringFacing);
     }
 
-    static RingDetector ringDetector = (button, facing, ring, frame, dhdType, ringFacing) ->
-        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame, dhdType, ringFacing);
+    static RingDetector ringDetector = com.wormhole_xtreme.wormhole.logic.DhdFirstDetection::detectExact;
     static GateAt gateAt = PreviewPlacer::gateAt;
 
     static final Map<UUID, List<GatePreview>> PREVIEWS = new HashMap<>();
@@ -1053,8 +1052,7 @@ public final class GatePreviews
         online = Bukkit::getPlayer;
         later = GatePreviews::schedule;
         detector = StargateHelper::checkStargate;
-        ringDetector = (button, facing, ring, frame, dhdType, ringFacing) ->
-            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame, dhdType, ringFacing);
+        ringDetector = com.wormhole_xtreme.wormhole.logic.DhdFirstDetection::detectExact;
         occupied = PreviewPlacer::occupied;
         gateAt = PreviewPlacer::gateAt;
     }

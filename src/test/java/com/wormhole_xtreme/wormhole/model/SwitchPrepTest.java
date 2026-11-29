@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -117,7 +118,7 @@ class SwitchPrepTest
 
     private static final String OLD_DHD = "Name=Fixture\nVersion=3\nType=DHD\nLayer#1=\n[S:A][S]\n";
 
-    private File dhdFolder() throws Exception
+    private File dhdFolder()
     {
         final File folder = new File(dir, "dhd");
         assertTrue(folder.mkdirs());
@@ -249,7 +250,7 @@ class SwitchPrepTest
         assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("Absent.shape"), Set.of()).isEmpty());
         Files.writeString(new File(dir, "FixtureRing.shape").toPath(), OLD_SHAPE.replace("Gone", "FixtureRing"), StandardCharsets.UTF_8);
         ShippedShapes.noteLegacyCopies(dir, List.of("FixtureRing.shape"));
-        org.mockito.Mockito.verify(plugin).prettyLog(org.mockito.ArgumentMatchers.eq(java.util.logging.Level.INFO),
+        verify(plugin).prettyLog(org.mockito.ArgumentMatchers.eq(java.util.logging.Level.INFO),
             org.mockito.ArgumentMatchers.contains("FixtureRing.shape is an edited copy"));
     }
 

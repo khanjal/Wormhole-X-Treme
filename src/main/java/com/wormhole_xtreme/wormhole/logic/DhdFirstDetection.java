@@ -152,11 +152,10 @@ public final class DhdFirstDetection
     public static Outcome redetectGate(final Stargate existing, final Block button, final BlockFace given)
     {
         final RingShape ring = V3ShapeRegistry.getRings().get(existing.getGateShapeName());
-        final BlockFace ringFacing = existing.getGateFacing();
         // Always from the gate's own dial lever: whichever lever or button a player happened to click (an iris
         // lever on a vertical DHD, say) must not be taken for the DHD.
         final Block dial = existing.getGateDialLeverBlock() != null ? existing.getGateDialLeverBlock() : button;
-        if (ring == null || ringFacing == null || dial == null || !loaded(dial.getWorld(), dial.getX(), dial.getZ()))
+        if (ring == null || existing.getGateFacing() == null || dial == null || !loaded(dial.getWorld(), dial.getX(), dial.getZ()))
         {
             return Outcome.NONE;
         }
@@ -165,61 +164,70 @@ public final class DhdFirstDetection
         {
             return Outcome.NONE;
         }
-        final World world = dial.getWorld();
-        final ReadBudget budget = new ReadBudget(READ_BUDGET);
         try
         {
-            final Block holder = holderOfButton(dial, facing);
-            if (!loaded(world, holder.getX(), holder.getZ()))
-            {
-                return Outcome.NONE;
-            }
-            final DhdShape type = V3ShapeRegistry.getDhds().get(existing.getDhdType());
-            final DhdMatch dhd = type != null ? matchDhd(world, holder, facing, type, budget)
-                : bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget);
-            final Reference reference = referenceOf(ring);
-            if (dhd == null || reference == null)
-            {
-                return Outcome.NONE;
-            }
-            final Set<String> own = new TreeSet<>();
-            for (final Location l : existing.getGateStructureBlocks())
-            {
-                own.add(key(l));
-            }
-            final int reach = extent(ring);
-            for (final Location anchor : existing.getGateStructureBlocks())
-            {
-                final int[] c = {anchor.getBlockX(), anchor.getBlockY(), anchor.getBlockZ()};
-                final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], ringFacing);
-                if (!chunksLoaded(world, c, reach))
-                {
-                    continue;
-                }
-                final Stargate gate = StargateHelper.matchAtGrid(dial, grid, ring, budget);
-                if (gate == null)
-                {
-                    continue;
-                }
-                final Set<String> frame = new TreeSet<>();
-                for (final Location l : gate.getGateStructureBlocks())
-                {
-                    frame.add(key(l));
-                }
-                // The ring's frame is within the gate's recorded blocks, which also hold the fittings completion
-                // added (name sign, iris lever, redstone): a frame anywhere else is another ring, not this gate.
-                if (own.containsAll(frame))
-                {
-                    gate.setGateName(existing.getGateName());
-                    return new Outcome(bind(world, dial, facing, dhd, gate, ring), null);
-                }
-            }
+            return rematch(existing, dial, facing, ring, new ReadBudget(READ_BUDGET));
         }
         catch (final ReadBudget.Exceeded spent)
         {
             return Outcome.NONE;
         }
+    }
+
+    /** Finds the gate's own ring at a block it already holds, with the DHD it already has. */
+    private static Outcome rematch(final Stargate existing, final Block dial, final BlockFace facing, final RingShape ring,
+        final ReadBudget budget)
+    {
+        final World world = dial.getWorld();
+        final Block holder = holderOfButton(dial, facing);
+        final Reference reference = referenceOf(ring);
+        if (reference == null || !loaded(world, holder.getX(), holder.getZ()))
+        {
+            return Outcome.NONE;
+        }
+        final DhdShape type = V3ShapeRegistry.getDhds().get(existing.getDhdType());
+        final DhdMatch dhd = type != null ? matchDhd(world, holder, facing, type, budget)
+            : bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget);
+        if (dhd == null)
+        {
+            return Outcome.NONE;
+        }
+        final Set<String> own = keysOf(existing.getGateStructureBlocks());
+        for (final Location anchor : existing.getGateStructureBlocks())
+        {
+            final Stargate gate = matchAt(dial, ring, reference, anchor, existing.getGateFacing(), budget);
+            // The ring's frame is within the gate's recorded blocks, which also hold the fittings completion added
+            // (name sign, iris lever, redstone): a frame anywhere else is another ring, not this gate.
+            if (gate != null && own.containsAll(keysOf(gate.getGateStructureBlocks())))
+            {
+                gate.setGateName(existing.getGateName());
+                return new Outcome(bind(world, dial, facing, dhd, gate, ring), null);
+            }
+        }
         return Outcome.NONE;
+    }
+
+    /** The ring standing with its reference cell on a block, or null where its chunks are not loaded or it does not match. */
+    private static Stargate matchAt(final Block dial, final RingShape ring, final Reference reference, final Location anchor,
+        final BlockFace ringFacing, final ReadBudget budget)
+    {
+        final int[] c = {anchor.getBlockX(), anchor.getBlockY(), anchor.getBlockZ()};
+        if (!chunksLoaded(dial.getWorld(), c, extent(ring)))
+        {
+            return null;
+        }
+        final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], ringFacing);
+        return StargateHelper.matchAtGrid(dial, grid, ring, budget);
+    }
+
+    private static Set<String> keysOf(final List<Location> locations)
+    {
+        final Set<String> keys = new TreeSet<>();
+        for (final Location l : locations)
+        {
+            keys.add(key(l));
+        }
+        return keys;
     }
 
     /**
@@ -230,15 +238,20 @@ public final class DhdFirstDetection
     {
         try
         {
-            if (button.getBlockData() instanceof org.bukkit.block.data.Directional d && d.getFacing() != null)
+            if (button.getBlockData() instanceof org.bukkit.block.data.Directional d)
             {
-                return d.getFacing();
+                return java.util.Optional.ofNullable(d.getFacing()).orElse(kept(gate, given));
             }
         }
         catch (final RuntimeException unreadable)
         {
             // Fall back to what was kept.
         }
+        return kept(gate, given);
+    }
+
+    private static BlockFace kept(final Stargate gate, final BlockFace given)
+    {
         return gate.getDhdFacing() != null ? gate.getDhdFacing() : given;
     }
 
@@ -339,20 +352,35 @@ public final class DhdFirstDetection
             return Outcome.NONE;   // a type that is not loaded is not "any type"
         }
         final Map<String, DhdShape> dhds = type != null ? Map.of(type.getName(), type) : V3ShapeRegistry.getDhds();
-        return detect(button, facing, false, null, Map.of(ring.getShapeName(), ring), dhds, frame, ringFacing);
+        return detect(button, facing, new Scope(false, null, Map.of(ring.getShapeName(), ring), dhds, new Exact(frame, ringFacing)));
     }
 
-    private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
-        final Stargate existing)
+    /** A frame and ring facing a found gate must have exactly, for a preview that knows what it built; none for any. */
+    private record Exact(Set<String> frame, BlockFace facing)
     {
-        return detect(clicked, facing, enabledOnly, existing, V3ShapeRegistry.getRings(), V3ShapeRegistry.getDhds(), null, null);
+        static final Exact ANY = new Exact(null, null);
+
+        boolean allows(final Placement placement)
+        {
+            return (frame == null || frame.equals(placement.frame())) && (facing == null || facing == placement.grid().facing());
+        }
     }
 
-    private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
-        final Stargate existing, final Map<String, RingShape> rings, final Map<String, DhdShape> dhds,
-        final Set<String> requiredFrame, final BlockFace requiredFacing)
+    /** What a detection may look at: the shapes it tries, the gate it re-reads if any, and what it must find. */
+    private record Scope(boolean enabledOnly, Stargate existing, Map<String, RingShape> rings, Map<String, DhdShape> dhds,
+        Exact exact)
     {
-        if (rings.isEmpty() || dhds.isEmpty() || clicked == null || facing == null)
+    }
+
+    private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly, final Stargate existing)
+    {
+        return detect(clicked, facing,
+            new Scope(enabledOnly, existing, V3ShapeRegistry.getRings(), V3ShapeRegistry.getDhds(), Exact.ANY));
+    }
+
+    private static Outcome detect(final Block clicked, final BlockFace facing, final Scope scope)
+    {
+        if (scope.rings().isEmpty() || scope.dhds().isEmpty() || clicked == null || facing == null)
         {
             return Outcome.NONE;
         }
@@ -366,16 +394,17 @@ public final class DhdFirstDetection
         {
             return Outcome.NONE;
         }
-        final boolean memo = existing == null && requiredFrame == null;
+        final boolean memo = scope.existing() == null && scope.exact() == Exact.ANY;
         if (memo && DhdNegativeCache.missed(world, holder.getX(), holder.getY(), holder.getZ(), facing))
         {
             return Outcome.NONE;
         }
-        final ReadBudget budget = new ReadBudget(READ_BUDGET);
         Outcome outcome;
         try
         {
-            outcome = search(world, clicked, holder, facing, enabledOnly, existing, rings.values(), dhds.values(), budget, requiredFrame, requiredFacing);
+            final Search found = new Search(world, clicked, holder, scope.existing(), new ReadBudget(READ_BUDGET));
+            found.exact = scope.exact();
+            outcome = search(found, facing, scope.enabledOnly(), scope.rings().values(), scope.dhds().values());
         }
         catch (final ReadBudget.Exceeded spent)
         {
@@ -388,15 +417,35 @@ public final class DhdFirstDetection
         return outcome;
     }
 
-    private static Outcome search(final World world, final Block clicked, final Block holder, final BlockFace facing,
-        final boolean enabledOnly, final Stargate existing, final Iterable<RingShape> rings,
-        final Iterable<DhdShape> dhds, final ReadBudget budget, final Set<String> requiredFrame, final BlockFace requiredFacing)
+    /** What one search shares from step to step: where it stands, what it may read, and the DHD once found. */
+    private static final class Search
     {
-        final DhdMatch dhd = bestDhd(world, holder, facing, dhds, budget);
-        if (dhd == null)
+        final World world;
+        final Block clicked;
+        final Block holder;
+        final Stargate existing;
+        final ReadBudget budget;
+        DhdMatch dhd;
+        Exact exact = Exact.ANY;
+        int range;
+        int radius;
+        Set<String> dhdCells;
+        Set<String> standing;
+
+        Search(final World world, final Block clicked, final Block holder, final Stargate existing, final ReadBudget budget)
         {
-            return Outcome.NONE;
+            this.world = world;
+            this.clicked = clicked;
+            this.holder = holder;
+            this.existing = existing;
+            this.budget = budget;
         }
+    }
+
+    private static Outcome search(final Search s, final BlockFace facing, final boolean enabledOnly,
+        final Iterable<RingShape> rings, final Iterable<DhdShape> dhds)
+    {
+        s.dhd = bestDhd(s.world, s.holder, facing, dhds, s.budget);
         final List<RingShape> usable = new ArrayList<>();
         for (final RingShape ring : rings)
         {
@@ -405,33 +454,38 @@ public final class DhdFirstDetection
                 usable.add(ring);
             }
         }
-        if (usable.isEmpty())
+        if (s.dhd == null || usable.isEmpty())
         {
             return Outcome.NONE;
         }
-        final int range = DhdRange.of(dhd.shape());
+        s.range = DhdRange.of(s.dhd.shape());
+        s.radius = searchRadius(s.range, usable);
         final int smallest = usable.stream().mapToInt(DhdFirstDetection::frameCells).min().orElse(0);
-        final int radius = searchRadius(range, usable);
         // A cheap rejection first (the cube of the range alone), when the budget holds that and the full scan too.
-        if (cube(range) + cube(radius) + 5_000 <= READ_BUDGET && scan(world, holder, range, budget).size() < smallest)
+        if (cube(s.range) + cube(s.radius) + 5_000 <= READ_BUDGET && scan(s.world, s.holder, s.range, s.budget).size() < smallest)
         {
             return Outcome.NONE;
         }
-        final List<int[]> candidates = scan(world, holder, radius, budget);
+        final List<int[]> candidates = scan(s.world, s.holder, s.radius, s.budget);
         if (candidates.size() < smallest)
         {
             return Outcome.NONE;
         }
+        s.dhdCells = dhdCells(s.dhd);
+        s.standing = new HashSet<>();
+        for (final int[] c : candidates)
+        {
+            s.standing.add(c[0] + "," + c[1] + "," + c[2]);
+        }
         final boolean[] cut = new boolean[1];
-        final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, radius, existing, budget,
-            requiredFrame, requiredFacing, cut);
+        final List<Placement> placements = placements(s, usable, candidates, cut);
         if (cut[0])
         {
             // A search that was stopped has not seen every ring, so what it found is not the best: refuse rather than bind it.
             return new Outcome(null, "Too many blocks like the ring's frame stand around that DHD to tell which gate you mean; "
                 + "clear the stray ones, or build the gate away from them.");
         }
-        return choose(world, clicked, dhd, placements);
+        return choose(s.world, s.clicked, s.dhd, placements);
     }
 
     /** Blocks in the cube of a radius. */
@@ -599,7 +653,7 @@ public final class DhdFirstDetection
             reach = Math.max(reach, extent(ring));
         }
         int radius = range + reach;
-        while (radius > range && Math.pow((2 * radius) + 1, 3) > SCAN_BUDGET)
+        while (radius > range && cube(radius) > SCAN_BUDGET)
         {
             radius--;
         }
@@ -626,6 +680,27 @@ public final class DhdFirstDetection
         return reach;
     }
 
+    /** The keys of a layer's lit cells ([S:L#n]), which may be built in the chevron material instead of the frame's. */
+    private static Set<Long> litCells(final StargateShapeLayer layer)
+    {
+        final Set<Long> lit = new HashSet<>();
+        for (final List<Integer[]> wave : layer.getLayerLightPositions())
+        {
+            if (wave != null)
+            {
+                wave.forEach(p -> lit.add(StargateHelper.cellKey(p)));
+            }
+        }
+        return lit;
+    }
+
+    /** The frame cells of a layer that must be frame material: not its lit cells. */
+    private static List<Integer[]> mustBeFrame(final StargateShapeLayer layer)
+    {
+        final Set<Long> lit = litCells(layer);
+        return layer.getLayerBlockPositions().stream().filter(p -> !lit.contains(StargateHelper.cellKey(p))).toList();
+    }
+
     /** The frame cells a ring must have in frame material: its lit cells may be chevron material instead. */
     private static int frameCells(final RingShape ring)
     {
@@ -634,15 +709,7 @@ public final class DhdFirstDetection
         {
             if (layer != null)
             {
-                final Set<Long> lit = new HashSet<>();
-                for (final List<Integer[]> wave : layer.getLayerLightPositions())
-                {
-                    if (wave != null)
-                    {
-                        wave.forEach(p -> lit.add(StargateHelper.cellKey(p)));
-                    }
-                }
-                count += (int) layer.getLayerBlockPositions().stream().filter(p -> !lit.contains(StargateHelper.cellKey(p))).count();
+                count += mustBeFrame(layer).size();
             }
         }
         return count;
@@ -650,103 +717,122 @@ public final class DhdFirstDetection
 
     // ---- the ring --------------------------------------------------------------------------
 
-    /** The ring's reference cell: its {@code :EP} if that is a frame cell, else its first frame cell. */
-    private record Reference(int layer, int[] pos) {}
+    /**
+     * The ring's reference cell: its {@code :EP} if that is a frame cell, else its first frame cell.
+     *
+     * @param layer
+     *            the layer's number
+     * @param row
+     *            the row in it
+     * @param col
+     *            the column in it
+     */
+    private record Reference(int layer, int row, int col)
+    {
+        int[] pos()
+        {
+            return new int[] {0, row, col};
+        }
+    }
 
     private static Reference referenceOf(final RingShape ring)
     {
-        Reference first = null;
         Reference exit = null;
         for (int layerIdx = 1; layerIdx < ring.getShapeLayers().size(); layerIdx++)
         {
-            final StargateShapeLayer layer = ring.getShapeLayers().get(layerIdx);
-            if (layer == null)
-            {
-                continue;
-            }
-            if (first == null && !layer.getLayerBlockPositions().isEmpty())
-            {
-                final Integer[] p = layer.getLayerBlockPositions().get(0);
-                first = new Reference(layerIdx, new int[] {0, p[1], p[2]});
-            }
-            final int[] ep = layer.getLayerPlayerExitPosition();
-            if (ep != null && ep.length == 3)
-            {
-                for (final Integer[] p : layer.getLayerBlockPositions())
-                {
-                    if (p[1] == ep[1] && p[2] == ep[2])
-                    {
-                        exit = new Reference(layerIdx, ep);
-                    }
-                }
-            }
+            final Reference here = exitCell(ring.getShapeLayers().get(layerIdx), layerIdx);
+            exit = here != null ? here : exit;
         }
-        return exit != null ? exit : first;
+        return exit != null ? exit : firstFrameCell(ring);
     }
 
-    private static List<Placement> placements(final Block clicked, final Block holder, final DhdMatch dhd,
-        final int range, final List<RingShape> rings, final List<int[]> candidates, final int radius,
-        final Stargate existing, final ReadBudget budget, final Set<String> requiredFrame, final BlockFace requiredFacing,
+    /** The layer's {@code :EP} cell if it is one of its frame cells. */
+    private static Reference exitCell(final StargateShapeLayer layer, final int layerIdx)
+    {
+        final int[] ep = layer == null ? null : layer.getLayerPlayerExitPosition();
+        if (ep == null || ep.length != 3)
+        {
+            return null;
+        }
+        final boolean onFrame = layer.getLayerBlockPositions().stream().anyMatch(p -> p[1] == ep[1] && p[2] == ep[2]);
+        return onFrame ? new Reference(layerIdx, ep[1], ep[2]) : null;
+    }
+
+    private static Reference firstFrameCell(final RingShape ring)
+    {
+        for (int layerIdx = 1; layerIdx < ring.getShapeLayers().size(); layerIdx++)
+        {
+            final StargateShapeLayer layer = ring.getShapeLayers().get(layerIdx);
+            if (layer != null && !layer.getLayerBlockPositions().isEmpty())
+            {
+                final Integer[] p = layer.getLayerBlockPositions().get(0);
+                return new Reference(layerIdx, p[1], p[2]);
+            }
+        }
+        return null;
+    }
+
+    private static List<Placement> placements(final Search s, final List<RingShape> rings, final List<int[]> candidates,
         final boolean[] cut)
     {
-        final World world = clicked.getWorld();
-        final Set<String> dhdCells = dhdCells(dhd);
-        final Set<String> standing = new HashSet<>();
-        for (final int[] c : candidates)
-        {
-            standing.add(c[0] + "," + c[1] + "," + c[2]);
-        }
         final Map<String, Placement> found = new LinkedHashMap<>();
-        int attempts = 0;
+        final int[] attempts = {0};
         for (final RingShape ring : rings)
         {
             final Reference reference = referenceOf(ring);
-            if (reference == null)
+            if (reference != null && !placeRing(s, ring, reference, candidates, found, attempts, cut))
             {
-                continue;
-            }
-            final int reach = extent(ring);
-            final List<int[]> sample = sampleOf(ring);
-            for (final BlockFace facing : FACINGS)
-            {
-                for (final int[] c : candidates)
-                {
-                    final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], facing);
-                    // Cheap rejections first, from what the scan already holds and without a read, so a floor of the
-                    // ring's own frame material is not an attempt at every block of it.
-                    if (!notBehind(grid, holder) || !samplesStand(grid, sample, standing, holder, radius))
-                    {
-                        continue;
-                    }
-                    if (++attempts > maxAttempts)
-                    {
-                        cut[0] = true;
-                        return new ArrayList<>(found.values());
-                    }
-                    if (!chunksLoaded(world, c, reach))
-                    {
-                        continue;
-                    }
-                    final Stargate gate = StargateHelper.matchAtGrid(clicked, grid, ring, budget);
-                    if (gate == null)
-                    {
-                        continue;
-                    }
-                    final Placement placement = fit(world, holder, range, dhdCells, ring, gate, grid, existing);
-                    if (placement != null && (requiredFrame == null || requiredFrame.equals(placement.frame()))
-                        && (requiredFacing == null || requiredFacing == grid.facing()))
-                    {
-                        found.putIfAbsent(ring.getShapeName() + "|" + placement.frame(), placement);
-                    }
-                }
+                break;
             }
         }
         return new ArrayList<>(found.values());
     }
 
+    /** Tries one ring at every candidate and facing; false once the search has been cut short. */
+    private static boolean placeRing(final Search s, final RingShape ring, final Reference reference, final List<int[]> candidates,
+        final Map<String, Placement> found, final int[] attempts, final boolean[] cut)
+    {
+        final List<int[]> sample = sampleOf(ring);
+        for (final BlockFace facing : FACINGS)
+        {
+            for (final int[] c : candidates)
+            {
+                final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], facing);
+                // Cheap rejections first, from what the scan already holds and without a read, so a floor of the
+                // ring's own frame material is not an attempt at every block of it.
+                if (!notBehind(grid, s.holder) || !samplesStand(grid, sample, s.standing, s.holder, s.radius))
+                {
+                    continue;
+                }
+                if (++attempts[0] > maxAttempts)
+                {
+                    cut[0] = true;
+                    return false;
+                }
+                final Placement placement = tryPlace(s, ring, grid, c);
+                if (placement != null && s.exact.allows(placement))
+                {
+                    found.putIfAbsent(ring.getShapeName() + "|" + placement.frame(), placement);
+                }
+            }
+        }
+        return true;
+    }
+
+    private static Placement tryPlace(final Search s, final RingShape ring, final GateGrid grid, final int[] anchor)
+    {
+        if (!chunksLoaded(s.world, anchor, extent(ring)))
+        {
+            return null;
+        }
+        final Stargate gate = StargateHelper.matchAtGrid(s.clicked, grid, ring, s.budget);
+        return gate == null ? null : fit(s, ring, gate, grid);
+    }
+
     /**
      * A dozen of a ring's frame cells, spread through all of them, which must all be frame material for the ring to
-     * stand anywhere: {@code {layer, row, column}} each.
+     * stand anywhere: {@code {layer, row, column}} each. A lit cell ([S:L#n]) may be built in the chevron material,
+     * which the scan does not collect, as {@code StargateHelper.cellMatches} accepts, so it is never a sample.
      */
     private static List<int[]> sampleOf(final RingShape ring)
     {
@@ -756,22 +842,9 @@ public final class DhdFirstDetection
             final StargateShapeLayer layer = ring.getShapeLayers().get(layerIdx);
             if (layer != null)
             {
-                // A lit cell ([S:L#n]) may be built in the chevron material, which the scan does not collect, as
-                // StargateHelper.cellMatches accepts: only a cell that must be frame material is a sample.
-                final Set<Long> lit = new HashSet<>();
-                for (final List<Integer[]> wave : layer.getLayerLightPositions())
+                for (final Integer[] p : mustBeFrame(layer))
                 {
-                    if (wave != null)
-                    {
-                        wave.forEach(p -> lit.add(StargateHelper.cellKey(p)));
-                    }
-                }
-                for (final Integer[] p : layer.getLayerBlockPositions())
-                {
-                    if (!lit.contains(StargateHelper.cellKey(p)))
-                    {
-                        all.add(new int[] {layerIdx, p[1], p[2]});
-                    }
+                    all.add(new int[] {layerIdx, p[1], p[2]});
                 }
             }
         }
@@ -833,48 +906,55 @@ public final class DhdFirstDetection
         return ((holder.getX() * f.getModX()) + (holder.getZ() * f.getModZ())) >= plane;
     }
 
-    private static Placement fit(final World world, final Block holder, final int range, final Set<String> dhdCells,
-        final RingShape ring, final Stargate gate, final GateGrid grid, final Stargate existing)
+    private static Placement fit(final Search s, final RingShape ring, final Stargate gate, final GateGrid grid)
     {
-        final Set<String> frame = new TreeSet<>();
-        for (final Location l : gate.getGateStructureBlocks())
-        {
-            frame.add(key(l));
-        }
         // Only a ring nobody else has registered is a candidate; a gate may re-match its own frame.
-        for (final Location l : gate.getGateStructureBlocks())
-        {
-            final Stargate owner = StargateManager.getGateFromBlock(world.getBlockAt(l.getBlockX(), l.getBlockY(), l.getBlockZ()));
-            if (owner != null && owner != existing)
-            {
-                return null;
-            }
-        }
-        if (intersects(workingSpace(gate), dhdCells) || ownedByAnother(world, dhdCells, existing))
+        if (ownedElsewhere(s, gate.getGateStructureBlocks())
+            || intersects(workingSpace(gate), s.dhdCells) || ownedByAnother(s.world, s.dhdCells, s.existing))
         {
             return null;
         }
+        final Set<String> frame = keysOf(gate.getGateStructureBlocks());
         long nearest = Long.MAX_VALUE;
         for (final String k : frame)
         {
-            nearest = Math.min(nearest, distanceSquared(holder, k));
+            nearest = Math.min(nearest, distanceSquared(s.holder, k));
         }
         for (final Location l : gate.getGatePortalBlocks())
         {
-            nearest = Math.min(nearest, distanceSquared(holder, key(l)));
+            nearest = Math.min(nearest, distanceSquared(s.holder, key(l)));
         }
-        if (nearest > (long) range * range)
+        if (nearest > (long) s.range * s.range)
         {
             return null;
         }
-        boolean exact = false;
-        if (ring.hasDhdSpot())
+        return new Placement(ring, gate, grid, frame, atRingsSpot(ring, grid, s.holder), nearest);
+    }
+
+    /** Whether any of the blocks belongs to a gate other than the one being re-read. */
+    private static boolean ownedElsewhere(final Search s, final List<Location> blocks)
+    {
+        for (final Location l : blocks)
         {
-            final int[] p = ring.getDhdPosition();
-            exact = grid.x(ring.getDhdLayer(), p[2]) == holder.getX() && grid.y(p[1]) == holder.getY()
-                && grid.z(ring.getDhdLayer(), p[2]) == holder.getZ();
+            final Stargate owner = StargateManager.getGateFromBlock(s.world.getBlockAt(l.getBlockX(), l.getBlockY(), l.getBlockZ()));
+            if (owner != null && owner != s.existing)
+            {
+                return true;
+            }
         }
-        return new Placement(ring, gate, grid, frame, exact, nearest);
+        return false;
+    }
+
+    /** Whether the holder stands exactly where the ring says its DHD goes. */
+    private static boolean atRingsSpot(final RingShape ring, final GateGrid grid, final Block holder)
+    {
+        if (!ring.hasDhdSpot())
+        {
+            return false;
+        }
+        final int[] p = ring.getDhdPosition();
+        return grid.x(ring.getDhdLayer(), p[2]) == holder.getX() && grid.y(p[1]) == holder.getY()
+            && grid.z(ring.getDhdLayer(), p[2]) == holder.getZ();
     }
 
     /** Whether any cell of the DHD belongs to a gate other than the one being re-read. */
@@ -1025,11 +1105,11 @@ public final class DhdFirstDetection
                     + ". Build the DHD closer to one, or use /wormhole gate dhd add <gate>.");
             }
         }
-        return new Outcome(bind(world, clicked, dhdFacingOf(clicked, dhd), dhd, best.gate(), best.ring()), null);
+        return new Outcome(bind(world, clicked, dhdFacingOf(dhd), dhd, best.gate(), best.ring()), null);
     }
 
     /** The facing the DHD was matched with: its grid's own. */
-    private static BlockFace dhdFacingOf(final Block clicked, final DhdMatch dhd)
+    private static BlockFace dhdFacingOf(final DhdMatch dhd)
     {
         return dhd.grid().facing();
     }

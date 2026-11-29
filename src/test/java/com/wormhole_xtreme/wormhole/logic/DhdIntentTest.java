@@ -1,6 +1,7 @@
 package com.wormhole_xtreme.wormhole.logic;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -65,7 +66,7 @@ class DhdIntentTest
 
         Complete.addPendingCompletion(player, "alpha", "", "");
         assertTrue(DhdIntent.active(id));
-        assertTrue(Complete.getPendingCompletion(player) != null, "version 2's own pending completion is as it was");
+        assertNotNull(Complete.getPendingCompletion(player), "version 2's own pending completion is as it was");
         Complete.removePendingCompletion(player);
 
         assertFalse(DhdIntent.active(id));

@@ -61,12 +61,18 @@ final class PreviewPlacer
         {
             return new Placed(Outcome.IN_THE_WAY, inTheWay, null, null);
         }
-        final java.util.List<Runnable> undo = ring ? new java.util.ArrayList<>() : null;
+        final List<Runnable> undo = ring ? new ArrayList<>() : null;
         final Block button = build(preview, undo);
         if (under != null)
         {
             return (button == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.REPAIRED, List.of(), under, button);
         }
+        return findAndKeep(preview, button, undo);
+    }
+
+    /** Finds the gate the placed blocks made; a ring that was built and not found is put back as it was. */
+    private static Placed findAndKeep(final GatePreview preview, final Block button, final List<Runnable> undo)
+    {
         com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome found = null;
         Stargate gate = null;
         try
