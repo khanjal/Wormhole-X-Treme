@@ -230,6 +230,46 @@ class ShapeV3GrammarTest
         assertFalse(mentions(oneUnlit, "at least one frame cell"), oneUnlit.toString());
     }
 
+    @Test
+    void aLenientChevronIsNoFrameCellForTheRuleThatNeedsOne()
+    {
+        final List<String> onlyChevrons = ShapeV3Rules.problems(new String[] {"Name=X", "Version=3", "Layer#1=",
+            "[S:C][S:C]", "[S:EP:C][P]"});
+        assertTrue(mentions(onlyChevrons, "at least one frame cell"), onlyChevrons.toString());
+    }
+
+    /** The rule agrees with what the reader records: a ring that passes it has a frame cell that is not lit. */
+    @Test
+    void theUnlitFrameCellRuleAgreesWithTheModelTheReaderBuilds()
+    {
+        final String[][] rings = {
+            {"Name=X", "Version=3", "GateShape=", "", "Layer#1=", "[S:C][S]", "[S:EP][P]"},
+            {"Name=X", "Version=3", "GateShape=", "", "Layer#1=", "[S:L#1][S]", "[S:EP:L#2][P]"},
+            {"Name=X", "Version=3", "GateShape=", "", "Layer#1=", "[S:C][S:L#1]", "[S:EP:C][P]"},
+            {"Name=X", "Version=3", "GateShape=", "", "Layer#1=", "[C][S:L#1]", "[S:EP:L#1][P]"}};
+        for (final String[] file : rings)
+        {
+            final boolean ruleSays = !mentions(ShapeV3Rules.problems(file), "at least one frame cell");
+            boolean readerHas = false;
+            if (ruleSays)
+            {
+                final RingShape ring = new RingShape(file);
+                for (final StargateShapeLayer layer : ring.getShapeLayers())
+                {
+                    if (layer == null)
+                    {
+                        continue;
+                    }
+                    final java.util.Set<String> lit = new java.util.HashSet<>();
+                    layer.getLayerLightPositions().stream().filter(java.util.Objects::nonNull)
+                        .forEach(w -> w.forEach(q -> lit.add(q[1] + "," + q[2])));
+                    readerHas |= layer.getLayerBlockPositions().stream().anyMatch(q -> !lit.contains(q[1] + "," + q[2]));
+                }
+            }
+            assertEquals(ruleSays, readerHas, java.util.Arrays.toString(file));
+        }
+    }
+
     // ---- rules: bad dhd type --------------------------------------------------------------
 
     @Test
