@@ -33,6 +33,7 @@ final class ShapeV3Settings
     static final String GATE_SHAPE_LINE = "GateShape=";
 
     static final String NAME_LINE = "Name=";
+    private static final String FILE_SAYS = "=: the file says ";
     static final String BOM = "﻿";
 
     private static final String LIGHT_TICKS = "LIGHT_TICKS";
@@ -178,14 +179,34 @@ final class ShapeV3Settings
     /** @return what is wrong with a value, or null if the loader would take it as written */
     private static String valueProblem(final String key, final String value)
     {
-        if (LIGHT_TICKS.equals(key) || WOOSH_TICKS.equals(key))
+        final String number = numberProblem(key, value);
+        if (number != null)
         {
-            return parseTicks(value) < 0 ? key + "= must be a whole number from 0 to " + MAX_TICKS + NOT_VALUE + value + "\"" : null;
+            return number;
         }
         if (MATERIAL_KEYS.contains(key))
         {
             return isPlaceable(StargateShape.parseMaterialName(value)) ? null
                 : key + "= names no block this server knows (\"" + value + "\"); write the plain name of a block, such as OBSIDIAN";
+        }
+        if (REDSTONE_ACTIVATED.equals(key))
+        {
+            return "true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value) ? null
+                : "REDSTONE_ACTIVATED= must be TRUE or FALSE" + NOT_VALUE + value + "\"";
+        }
+        if (MATERIAL_GROUPS.equals(key) && Arrays.stream(value.split(",")).allMatch(g -> g.trim().isEmpty()))
+        {
+            return "MATERIAL_GROUPS= names no group";
+        }
+        return null;
+    }
+
+    /** @return what is wrong with a numeric value, or null if it is fine or the key is not numeric */
+    private static String numberProblem(final String key, final String value)
+    {
+        if (LIGHT_TICKS.equals(key) || WOOSH_TICKS.equals(key))
+        {
+            return parseTicks(value) < 0 ? key + "= must be a whole number from 0 to " + MAX_TICKS + NOT_VALUE + value + "\"" : null;
         }
         if (SOUND_SCALE.equals(key))
         {
@@ -198,15 +219,6 @@ final class ShapeV3Settings
             final Double cost = StargateShape.parseCost(value);
             return cost != null && Double.isFinite(cost) && cost <= MAX_COST ? null
                 : "USE_COST= must be a plain amount from 0 to " + (long) MAX_COST + NOT_VALUE + value + "\"";
-        }
-        if (REDSTONE_ACTIVATED.equals(key))
-        {
-            return "true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value) ? null
-                : "REDSTONE_ACTIVATED= must be TRUE or FALSE" + NOT_VALUE + value + "\"";
-        }
-        if (MATERIAL_GROUPS.equals(key) && Arrays.stream(value.split(",")).allMatch(g -> g.trim().isEmpty()))
-        {
-            return "MATERIAL_GROUPS= names no group";
         }
         return null;
     }
@@ -324,7 +336,7 @@ final class ShapeV3Settings
         final String name = ShapeHeader.read(fileLines).name();
         if (!Objects.equals(name, shape.getShapeName()))
         {
-            return "Name=: the file says \"" + name + "\", the reader found \"" + shape.getShapeName() + "\"";
+            return "Name" + FILE_SAYS + "\"" + name + "\", the reader found \"" + shape.getShapeName() + "\"";
         }
         final String[] checks = {ticksMismatch(v, shape), materialMismatch(v, shape), scaleMismatch(v, shape, fileLines),
             costMismatch(v, shape), groupsMismatch(v, shape)};
@@ -342,11 +354,11 @@ final class ShapeV3Settings
     {
         if (v.containsKey(LIGHT_TICKS) && shape.getShapeLightTicks() != Integer.parseInt(v.get(LIGHT_TICKS).trim()))
         {
-            return LIGHT_TICKS + "=: the file says " + v.get(LIGHT_TICKS) + READER_FOUND + shape.getShapeLightTicks();
+            return LIGHT_TICKS + FILE_SAYS + v.get(LIGHT_TICKS) + READER_FOUND + shape.getShapeLightTicks();
         }
         if (v.containsKey(WOOSH_TICKS) && shape.getShapeWooshTicks() != Integer.parseInt(v.get(WOOSH_TICKS).trim()))
         {
-            return WOOSH_TICKS + "=: the file says " + v.get(WOOSH_TICKS) + READER_FOUND + shape.getShapeWooshTicks();
+            return WOOSH_TICKS + FILE_SAYS + v.get(WOOSH_TICKS) + READER_FOUND + shape.getShapeWooshTicks();
         }
         return null;
     }
@@ -357,7 +369,7 @@ final class ShapeV3Settings
             : ShapeV3Rules.expected(fileLines).width() / (double) Stargate3DShape.STANDARD_WIDTH;
         if (Math.abs(shape.getShapeSoundScale() - wantScale) > 1e-9)
         {
-            return SOUND_SCALE + "=: the file says " + wantScale + READER_FOUND + shape.getShapeSoundScale();
+            return SOUND_SCALE + FILE_SAYS + wantScale + READER_FOUND + shape.getShapeSoundScale();
         }
         return null;
     }
@@ -367,7 +379,7 @@ final class ShapeV3Settings
         final Double wantCost = v.containsKey(USE_COST) ? StargateShape.parseCost(v.get(USE_COST)) : null;
         if (!Objects.equals(wantCost, shape.getShapeUseCost()))
         {
-            return USE_COST + "=: the file says " + wantCost + READER_FOUND + shape.getShapeUseCost();
+            return USE_COST + FILE_SAYS + wantCost + READER_FOUND + shape.getShapeUseCost();
         }
         return null;
     }
@@ -408,7 +420,7 @@ final class ShapeV3Settings
         final Material chevron = v.containsKey(CHEVRON_MATERIAL) ? StargateShape.parseMaterialName(v.get(CHEVRON_MATERIAL)) : null;
         if (shape.getShapeChevronMaterial() != chevron)
         {
-            return CHEVRON_MATERIAL + "=: the file says " + chevron + READER_FOUND + shape.getShapeChevronMaterial();
+            return CHEVRON_MATERIAL + FILE_SAYS + chevron + READER_FOUND + shape.getShapeChevronMaterial();
         }
         return null;
     }
@@ -421,7 +433,7 @@ final class ShapeV3Settings
         }
         if (!explicit || held != StargateShape.parseMaterialName(v.get(key)))
         {
-            return key + "=: the file says " + v.get(key) + READER_FOUND + held;
+            return key + FILE_SAYS + v.get(key) + READER_FOUND + held;
         }
         return null;
     }
