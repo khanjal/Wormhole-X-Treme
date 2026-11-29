@@ -601,6 +601,70 @@ public final class ShapeV3Rules
             }
             return count;
         }
+
+        /**
+         * A cell's markers in the form a loaded layer reports them: upper-cased, a wave as {@code L#n} with
+         * its number (1 if none), {@code I} dropped. A token that is not a marker is left out; it is reported
+         * elsewhere.
+         */
+        private static Set<String> tokensOf(final String cell)
+        {
+            final Set<String> tokens = new java.util.TreeSet<>();
+            for (final String mod : cell.split(":"))
+            {
+                if (WAVE.matcher(mod).matches())
+                {
+                    final String letter = mod.substring(0, 1).toUpperCase(Locale.ROOT);
+                    tokens.add(letter + "#" + (mod.contains("#") ? Integer.parseInt(mod.split("#")[1]) : 1));
+                }
+                else if (KNOWN_MARKERS.contains(mod.toUpperCase(Locale.ROOT)) && !"I".equalsIgnoreCase(mod))
+                {
+                    tokens.add(mod.toUpperCase(Locale.ROOT));
+                }
+            }
+            return tokens;
+        }
+
+        /**
+         * A cell's markers, upper-cased, read the way {@link StargateShapeLayer} reads them: split on
+         * {@code :} and compared exactly, with no trimming. A token it would not recognise is reported.
+         */
+        private static List<String> markersOf(final String cell, final String where, final List<String> problems)
+        {
+            final List<String> markers = new ArrayList<>();
+            for (final String mod : cell.split(":"))
+            {
+                if (WAVE.matcher(mod).matches())
+                {
+                    markers.add(mod.substring(0, 1).toUpperCase(Locale.ROOT));
+                }
+                else if (KNOWN_MARKERS.contains(mod.toUpperCase(Locale.ROOT)))
+                {
+                    markers.add(mod.toUpperCase(Locale.ROOT));
+                }
+                else
+                {
+                    problems.add(where + ": unknown marker \"" + mod + "\"");
+                }
+            }
+            return markers;
+        }
+
+        private static void checkSharing(final List<String> markers, final String where, final List<String> out)
+        {
+            final long holders = markers.stream().filter(HOLDER_MARKERS::contains).count();
+            if (holders > 1)
+            {
+                out.add(where + " puts more than one of :A, :D and :IA on one block");
+            }
+            for (final String marker : markers)
+            {
+                if (REDSTONE_MARKERS.contains(marker) && markers.size() > 1)
+                {
+                    out.add(where + ": [" + marker + "] must be a cell of its own, not shared with another marker");
+                }
+            }
+        }
     }
 
     /** The legacy layer reader steps over the line that ends a layer, so that line has to say nothing. */
@@ -653,76 +717,12 @@ public final class ShapeV3Rules
         }
     }
 
-    /**
-     * A cell's markers in the form a loaded layer reports them: upper-cased, a wave as {@code L#n} with
-     * its number (1 if none), {@code I} dropped. A token that is not a marker is left out; it is reported
-     * elsewhere.
-     */
-    private static Set<String> tokensOf(final String cell)
-    {
-        final Set<String> tokens = new java.util.TreeSet<>();
-        for (final String mod : cell.split(":"))
-        {
-            if (WAVE.matcher(mod).matches())
-            {
-                final String letter = mod.substring(0, 1).toUpperCase(Locale.ROOT);
-                tokens.add(letter + "#" + (mod.contains("#") ? Integer.parseInt(mod.split("#")[1]) : 1));
-            }
-            else if (KNOWN_MARKERS.contains(mod.toUpperCase(Locale.ROOT)) && !"I".equalsIgnoreCase(mod))
-            {
-                tokens.add(mod.toUpperCase(Locale.ROOT));
-            }
-        }
-        return tokens;
-    }
-
     /** The markers a cell may carry; anything else is refused in version 3 rather than silently ignored. */
     private static final Set<String> KNOWN_MARKERS = Set.of("S", "I", "P", "C", "N", "EP", "EM", "A", "D", "IA",
         "RA", "RD", "RS", "DHD");
 
     /** {@code L} and {@code W} take an optional wave number, and only they do. */
     private static final Pattern WAVE = Pattern.compile("[LlWw](#\\d{1,4})?");
-
-    /**
-     * A cell's markers, upper-cased, read the way {@link StargateShapeLayer} reads them: split on
-     * {@code :} and compared exactly, with no trimming. A token it would not recognise is reported.
-     */
-    private static List<String> markersOf(final String cell, final String where, final List<String> problems)
-    {
-        final List<String> markers = new ArrayList<>();
-        for (final String mod : cell.split(":"))
-        {
-            if (WAVE.matcher(mod).matches())
-            {
-                markers.add(mod.substring(0, 1).toUpperCase(Locale.ROOT));
-            }
-            else if (KNOWN_MARKERS.contains(mod.toUpperCase(Locale.ROOT)))
-            {
-                markers.add(mod.toUpperCase(Locale.ROOT));
-            }
-            else
-            {
-                problems.add(where + ": unknown marker \"" + mod + "\"");
-            }
-        }
-        return markers;
-    }
-
-    private static void checkSharing(final List<String> markers, final String where, final List<String> out)
-    {
-        final long holders = markers.stream().filter(HOLDER_MARKERS::contains).count();
-        if (holders > 1)
-        {
-            out.add(where + " puts more than one of :A, :D and :IA on one block");
-        }
-        for (final String marker : markers)
-        {
-            if (REDSTONE_MARKERS.contains(marker) && markers.size() > 1)
-            {
-                out.add(where + ": [" + marker + "] must be a cell of its own, not shared with another marker");
-            }
-        }
-    }
 
     /**
      * What can only be seen on the parsed ring (a gap between layers, wave numbers with a hole, a name sign
