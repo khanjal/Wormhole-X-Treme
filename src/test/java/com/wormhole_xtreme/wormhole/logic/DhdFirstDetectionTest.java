@@ -523,7 +523,8 @@ class DhdFirstDetectionTest
         assertTrue(reads.get() <= DhdFirstDetection.READ_BUDGET + 50, "read " + reads.get() + " blocks");
         reads.set(0);
         assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
-        assertTrue(reads.get() < 10, "the second press is answered from the memo: " + reads.get());
+        // A search that ran out is not remembered as a miss, so it costs the budget again, and no more.
+        assertTrue(reads.get() <= DhdFirstDetection.READ_BUDGET + 50, "the second press read " + reads.get());
     }
 
     @Test
@@ -967,5 +968,56 @@ class DhdFirstDetectionTest
         final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
 
         assertNotNull(outcome.gate(), "a lit exit cell does not hide the ring: " + outcome.ambiguity());
+    }
+
+    @Test
+    void aSearchThatRanOutOfReadsSaysSoAndIsNotRememberedAsAMiss() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final int before = DhdFirstDetection.readBudget;
+        DhdFirstDetection.readBudget = 500;
+        try
+        {
+            final DhdFirstDetection.Outcome spent = DhdFirstDetection.detect(button, BlockFace.NORTH, false);
+            assertNull(spent.gate());
+            assertNotNull(spent.ambiguity(), "the player is told why nothing was found");
+        }
+        finally
+        {
+            DhdFirstDetection.readBudget = before;
+        }
+
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "and the next click searches again");
+    }
+
+    @Test
+    void aRingWhoseFirstFrameCellIsLitAndBuiltInTheChevronMaterialStillMatches() throws Exception
+    {
+        MaterialGroupRegistry.load(Map.of("Standard", Map.of("structure", "OBSIDIAN", "chevron", "REDSTONE_LAMP", "portal", "WATER", "light", "GLOWSTONE", "iris", "STONE")));
+        load(new String[] {"Name=Ring5", "Version=3", "GateShape=", "",
+            "Layer#1=", "[S:L#1][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""}, PLAIN);
+        buildRing(0, 64, 100);
+        final GateGrid g = new GateGrid(0, 64, 100, BlockFace.NORTH, WorldUtils.getPerpendicularRightDirection(BlockFace.NORTH));
+        // the lit cell, which is the first of the layer, built in the chevron material
+        final Integer[] lit = V3ShapeRegistry.getRings().get("Ring5").getShapeLayers().get(1).getLayerLightPositions().stream()
+            .filter(w -> w != null && !w.isEmpty()).findFirst().orElseThrow().get(0);
+        placed.put(key(g.x(1, lit[2]), g.y(lit[1]), g.z(1, lit[2])), Material.REDSTONE_LAMP);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), "the palette is read from a cell that is not lit: " + outcome.ambiguity());
+    }
+
+    @Test
+    void aClickBesideARingOfAVersionThreeOnlyMaterialMightBeADhd() throws Exception
+    {
+        load(new String[] {"Name=Brick", "Version=3", "STARGATE_MATERIAL=BRICKS", "GateShape=", "",
+            "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""}, PLAIN);
+        frameMaterial = Material.BRICKS;
+        buildRing(0, 64, 100);
+
+        assertTrue(DhdFirstDetection.mightBeDhd(dhdAt(2, 64, 98), BlockFace.NORTH), "the hint sees the ring's own material");
     }
 }

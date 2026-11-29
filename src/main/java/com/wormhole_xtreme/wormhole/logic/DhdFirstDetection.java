@@ -61,6 +61,9 @@ public final class DhdFirstDetection
     /** The most ring placements one click will test before giving up on the rest. */
     static int maxAttempts = 4_000;
 
+    /** What one search may read: {@link #READ_BUDGET}, held here so a test can make a search run out. */
+    static int readBudget = READ_BUDGET;
+
     private DhdFirstDetection() {}
 
     /**
@@ -300,7 +303,7 @@ public final class DhdFirstDetection
             final Block holder = holderOfButton(clicked, facing);
             return loaded(world, holder.getX(), holder.getZ())
                 && bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget) != null
-                && !scan(world, holder, 5, budget).isEmpty();
+                && !scan(world, holder, 5, budget, materialsOf(new ArrayList<>(V3ShapeRegistry.getRings().values()))).isEmpty();
         }
         catch (final ReadBudget.Exceeded spent)
         {
@@ -348,7 +351,7 @@ public final class DhdFirstDetection
         {
             return Outcome.NONE;
         }
-        final ReadBudget budget = new ReadBudget(READ_BUDGET);
+        final ReadBudget budget = new ReadBudget(readBudget);
         Outcome outcome;
         try
         {
@@ -356,7 +359,9 @@ public final class DhdFirstDetection
         }
         catch (final ReadBudget.Exceeded spent)
         {
-            outcome = Outcome.NONE;
+            // Told, as a cut-short search is, and not remembered as a miss: nothing was found because the search ran out.
+            outcome = new Outcome(null, "Too many blocks stand around that DHD to read in one go; clear some of the "
+                + "stray blocks nearby, or build the gate away from them.");
         }
         if (existing == null && outcome.gate() == null && outcome.ambiguity() == null)
         {
