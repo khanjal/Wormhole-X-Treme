@@ -43,7 +43,7 @@ import com.wormhole_xtreme.wormhole.utils.WorldUtils;
  * remembered for a short while ({@link DhdNegativeCache}).
  *
  * <p>Every choice the owner has not made yet is one constant or method: {@link DhdRange},
- * {@link #FACINGS}, {@link #canHold}, {@link #READ_BUDGET}, {@link #SCAN_BUDGET}, {@link #MAX_ATTEMPTS}
+ * {@link #FACINGS}, {@link #canHold}, {@link #READ_BUDGET}, {@link #SCAN_BUDGET}, {@link #maxAttempts}
  * and the comparator in {@link #ranked}.
  */
 public final class DhdFirstDetection
@@ -58,7 +58,7 @@ public final class DhdFirstDetection
     static final int SCAN_BUDGET = 45_000;
 
     /** The most ring placements one click will test before giving up on the rest. */
-    static final int MAX_ATTEMPTS = 4_000;
+    static int maxAttempts = 4_000;
 
     private DhdFirstDetection() {}
 
@@ -153,20 +153,23 @@ public final class DhdFirstDetection
     {
         final RingShape ring = V3ShapeRegistry.getRings().get(existing.getGateShapeName());
         final BlockFace ringFacing = existing.getGateFacing();
-        if (ring == null || ringFacing == null || button == null)
+        // Always from the gate's own dial lever: whichever lever or button a player happened to click (an iris
+        // lever on a vertical DHD, say) must not be taken for the DHD.
+        final Block dial = existing.getGateDialLeverBlock() != null ? existing.getGateDialLeverBlock() : button;
+        if (ring == null || ringFacing == null || dial == null || !loaded(dial.getWorld(), dial.getX(), dial.getZ()))
         {
             return Outcome.NONE;
         }
-        final BlockFace facing = buttonFacing(existing, button, given);
+        final BlockFace facing = buttonFacing(existing, dial, given);
         if (facing == null)
         {
             return Outcome.NONE;
         }
-        final World world = button.getWorld();
+        final World world = dial.getWorld();
         final ReadBudget budget = new ReadBudget(READ_BUDGET);
         try
         {
-            final Block holder = holderOfButton(button, facing);
+            final Block holder = holderOfButton(dial, facing);
             if (!loaded(world, holder.getX(), holder.getZ()))
             {
                 return Outcome.NONE;
@@ -193,7 +196,7 @@ public final class DhdFirstDetection
                 {
                     continue;
                 }
-                final Stargate gate = StargateHelper.matchAtGrid(button, grid, ring, budget);
+                final Stargate gate = StargateHelper.matchAtGrid(dial, grid, ring, budget);
                 if (gate == null)
                 {
                     continue;
@@ -203,10 +206,12 @@ public final class DhdFirstDetection
                 {
                     frame.add(key(l));
                 }
-                if (frame.equals(own))
+                // The ring's frame is within the gate's recorded blocks, which also hold the fittings completion
+                // added (name sign, iris lever, redstone): a frame anywhere else is another ring, not this gate.
+                if (own.containsAll(frame))
                 {
                     gate.setGateName(existing.getGateName());
-                    return new Outcome(bind(world, button, facing, dhd, gate, ring), null);
+                    return new Outcome(bind(world, dial, facing, dhd, gate, ring), null);
                 }
             }
         }
@@ -375,7 +380,13 @@ public final class DhdFirstDetection
         {
             return Outcome.NONE;
         }
-        final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, existing, budget, requiredFrame);
+        final boolean[] cut = new boolean[1];
+        final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, existing, budget, requiredFrame, cut);
+        if (cut[0])
+        {
+            // A search that was stopped has not seen every ring, so what it found is not the best: refuse rather than bind it.
+            return new Outcome(null, "Too many places to look for this gate's ring around that DHD; build the DHD closer to the ring.");
+        }
         return choose(world, clicked, dhd, placements);
     }
 
@@ -475,7 +486,7 @@ public final class DhdFirstDetection
             final int x = grid.x(d.layer(), d.position()[2]);
             final int y = grid.y(d.position()[1]);
             final int z = grid.z(d.layer(), d.position()[2]);
-            final Block signHolder = read(world, x, y, z, budget);
+            final Block signHolder = loaded(world, x + facing.getModX(), z + facing.getModZ()) ? read(world, x, y, z, budget) : null;
             signHung = signHolder != null && canHold(signHolder.getType())
                 && MaterialUtils.isWallSign(signHolder.getRelative(facing).getType());
             if (!signHung)
@@ -562,6 +573,10 @@ public final class DhdFirstDetection
                 {
                     reach = Math.max(reach, Math.max(pos[1], pos[2]));
                 }
+                for (final Integer[] pos : layer.getLayerChevronPositions())
+                {
+                    reach = Math.max(reach, Math.max(pos[1], pos[2]));
+                }
             }
         }
         return reach;
@@ -615,7 +630,7 @@ public final class DhdFirstDetection
 
     private static List<Placement> placements(final Block clicked, final Block holder, final DhdMatch dhd,
         final int range, final List<RingShape> rings, final List<int[]> candidates, final Stargate existing,
-        final ReadBudget budget, final Set<String> requiredFrame)
+        final ReadBudget budget, final Set<String> requiredFrame, final boolean[] cut)
     {
         final World world = clicked.getWorld();
         final Set<String> dhdCells = dhdCells(dhd);
@@ -633,8 +648,9 @@ public final class DhdFirstDetection
             {
                 for (final int[] c : candidates)
                 {
-                    if (++attempts > MAX_ATTEMPTS)
+                    if (++attempts > maxAttempts)
                     {
+                        cut[0] = true;
                         return new ArrayList<>(found.values());
                     }
                     final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], facing);
