@@ -1630,10 +1630,8 @@ public class Stargate implements GateIris
         {
             for (final Block b : new Block[] {dhd.holder(), dhd.button(), dhd.sign(), dhd.irisLever()})
             {
-                if (b != null && b.getLocation() != null)
-                {
-                    out.add(b.getLocation());
-                }
+                // A block that gives no location (a test double) is not held.
+                java.util.Optional.ofNullable(b).map(Block::getLocation).ifPresent(out::add);
             }
         }
         return out;
