@@ -34,7 +34,7 @@ final class ShapeV3Settings
 
     static final String NAME_LINE = "Name=";
     private static final String FILE_SAYS = "=: the file says ";
-    static final String BOM = "﻿";
+    static final String BOM = "\uFEFF";
 
     private static final String LIGHT_TICKS = "LIGHT_TICKS";
     private static final String WOOSH_TICKS = "WOOSH_TICKS";
