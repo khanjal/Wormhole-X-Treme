@@ -302,10 +302,6 @@ public final class GateInteractionHandler
      * reaches here); it is the one place to relax it. Once, with the click's own facing, rate limited per player,
      * for a player who may build; an ambiguity is told to the player.
      */
-    private static Stargate detectVersion3(final Player player, final Block clickedBlock, final BlockFace facing)
-    {
-        return tryVersion3(player, clickedBlock, facing).gate();
-    }
 
     /** What a version 3 attempt came to, and whether the player was already told why it failed. */
     private record Version3(Stargate gate, boolean told) {}
@@ -318,7 +314,13 @@ public final class GateInteractionHandler
         }
         if (!com.wormhole_xtreme.wormhole.logic.DhdIntent.active(player.getUniqueId()))
         {
-            // A completion is pending (the caller found it) but the request that lets a press search has lapsed.
+            // A completion is pending (the caller found it) but the request that lets a press search has lapsed. Say so
+            // only if this click could have been on a version 3 DHD; a version 2 builder's mis-click gets the version 2
+            // diagnostics, as it always did.
+            if (!DhdFirstDetection.mightBeDhd(clickedBlock, facing))
+            {
+                return new Version3(null, false);
+            }
             player.sendMessage(ChatText.error(Messages.get(player, "gate.design.complete-lapsed")));
             return new Version3(null, true);
         }
