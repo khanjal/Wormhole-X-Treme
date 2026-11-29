@@ -75,7 +75,9 @@ class DhdFirstDetectionTest
     private final Map<String, Material> placed = new HashMap<>();
     private final AtomicInteger reads = new AtomicInteger();
     private World world;
-    private Object paletteBefore;
+    private boolean dense;
+    private java.util.function.IntPredicate chunkLoaded = cx -> true;
+    private int unloadedReads;
 
     @BeforeEach
     void setUp() throws Exception
@@ -84,10 +86,20 @@ class DhdFirstDetectionTest
         MaterialGroupRegistry.load(null);
         placed.clear();
         reads.set(0);
+        dense = false;
+        chunkLoaded = cx -> true;
+        unloadedReads = 0;
+        DhdNegativeCache.clear();
+        DhdNegativeCache.clock = System::currentTimeMillis;
         world = mock(World.class);
         when(world.getName()).thenReturn("test");
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenAnswer(inv -> chunkLoaded.test(inv.getArgument(0, Integer.class)));
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv -> {
             reads.incrementAndGet();
+            if (!chunkLoaded.test(inv.getArgument(0, Integer.class) >> 4))
+            {
+                unloadedReads++;
+            }
             return blockAt(inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class),
                 inv.getArgument(2, Integer.class));
         });
@@ -137,7 +149,8 @@ class DhdFirstDetectionTest
                 case "getZ" -> z;
                 case "getWorld" -> world;
                 case "getLocation" -> new Location(world, x, y, z);
-                case "getType" -> placed.getOrDefault(key(x, y, z), Material.AIR);
+                case "getType" -> placed.getOrDefault(key(x, y, z),
+                    dense && Math.abs(x) < 60 && y > 20 && y < 110 && z > 50 && z < 150 ? Material.OBSIDIAN : Material.AIR);
                 case "getState" -> states.get(key(x, y, z));
                 case "getRelative" -> {
                     final BlockFace face = (BlockFace) args[0];
@@ -269,8 +282,18 @@ class DhdFirstDetectionTest
         buildRing(0, 64, 100);
 
         assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 100 - 30), BlockFace.NORTH, false).gate());
-        assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 100 - 14), BlockFace.NORTH, false).gate(),
-            "13 blocks from the nearest frame block is past the default range of 12");
+    }
+
+    @Test
+    void theRangeBoundaryIsExactlyTwelveBlocksFromTheNearestFrameBlock() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        // The frame's nearest block to (2, 64, z) is (2, 64, 100), so the distance is 100 - z.
+        assertNotNull(DhdFirstDetection.detect(dhdAt(2, 64, 88), BlockFace.NORTH, false).gate(), "exactly 12 is in range");
+        assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 87), BlockFace.NORTH, false).gate(), "13 is out");
+        assertNotNull(DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate(), "and 6 is in");
     }
 
     @Test
@@ -403,7 +426,7 @@ class DhdFirstDetectionTest
 
         assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
 
-        assertTrue(reads.get() < 2 * DhdFirstDetection.SCAN_BUDGET + 20_000, "read " + reads.get() + " blocks");
+        assertTrue(reads.get() <= DhdFirstDetection.READ_BUDGET + 50, "read " + reads.get() + " blocks");
     }
 
     // ---- the legacy path ------------------------------------------------------------------
@@ -453,10 +476,156 @@ class DhdFirstDetectionTest
     }
 
     @Test
-    void theV3PathAddsNothingToAClickOnNoGateWhileNothingIsLoaded()
+    void theLegacyEntryPointNeverTriesVersionThree() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+        assertNull(StargateHelper.checkStargate(button, BlockFace.NORTH), "a ring and DHD stand there, but only a new-gate click looks for them");
+        final int withV3 = reads.get();
+
+        V3ShapeRegistry.clear();
+        reads.set(0);
+        assertNull(StargateHelper.checkStargate(button, BlockFace.NORTH));
+        assertEquals(reads.get(), withV3, "loading version 3 shapes adds not one block read to the legacy path");
+    }
+
+    @Test
+    void nothingLoadedMeansNoReadsAtAll()
     {
         V3ShapeRegistry.clear();
-        assertNull(StargateHelper.checkStargate(blockAt(0, 64, 0), BlockFace.NORTH));
-        assertEquals(0, DhdFirstDetection.detect(blockAt(0, 64, 0), BlockFace.NORTH, false).gate() == null ? 0 : 1);
+        final Block button = dhdAt(0, 64, 0);
+        reads.set(0);
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+        assertEquals(0, reads.get());
+    }
+
+    // ---- an ordinary click is cheap -----------------------------------------------------------
+
+    @Test
+    void aWorldDenseWithFrameMaterialCostsNoMoreThanTheReadBudget() throws Exception
+    {
+        load(RING, PLAIN);
+        dense = true;
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+
+        assertTrue(reads.get() <= DhdFirstDetection.READ_BUDGET + 50, "read " + reads.get() + " blocks");
+        reads.set(0);
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+        assertTrue(reads.get() < 10, "the second press is answered from the memo: " + reads.get());
+    }
+
+    @Test
+    void aMissIsRememberedUntilABlockChangesNearbyOrTheMemoExpires() throws Exception
+    {
+        load(RING, PLAIN);
+        final Block button = dhdAt(2, 64, 94);
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+        assertEquals(1, DhdNegativeCache.size());
+
+        buildRing(0, 64, 100);
+        reads.set(0);
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "believed, and cheap");
+        assertTrue(reads.get() < 10);
+
+        DhdFirstDetection.blockChanged(world, 0, 64, 100);
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "a block placed near it clears the miss");
+        assertEquals(0, DhdNegativeCache.size());
+    }
+
+    @Test
+    void aMissExpiresAfterTheTimeToLive() throws Exception
+    {
+        load(RING, PLAIN);
+        final long[] now = {1_000L};
+        DhdNegativeCache.clock = () -> now[0];
+        final Block button = dhdAt(2, 64, 94);
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+        buildRing(0, 64, 100);
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+
+        now[0] += DhdNegativeCache.TTL_MS + 1;
+
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+    }
+
+    @Test
+    void aMissFarAwayDoesNotClearAMissHere() throws Exception
+    {
+        load(RING, PLAIN);
+        assertNull(DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate());
+        DhdFirstDetection.blockChanged(world, 5000, 64, 5000);
+        assertEquals(1, DhdNegativeCache.size());
+    }
+
+    @Test
+    void noBlockOfAnUnloadedChunkIsEverRead() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        chunkLoaded = cx -> cx < 1;           // only x 0..15 is loaded
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+
+        DhdFirstDetection.detect(button, BlockFace.NORTH, false);
+
+        assertEquals(0, unloadedReads, "no read touched an unloaded chunk");
+        assertTrue(reads.get() > 0);
+    }
+
+    @Test
+    void aDhdInAnUnloadedChunkReadsNothing() throws Exception
+    {
+        load(RING, PLAIN);
+        chunkLoaded = cx -> false;
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+        assertEquals(0, reads.get());
+    }
+
+    // ---- refresh and regenerate -------------------------------------------------------------
+
+    @Test
+    void aVersionThreeGateCanRematchItsOwnFrameButNewDetectionStillRefusesIt() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final Stargate first = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(first);
+        StargateManager.registerStargate(first);
+
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "a registered frame is not a new gate");
+        final Stargate again = DhdFirstDetection.redetect(button, BlockFace.NORTH, first).gate();
+        assertNotNull(again, "but the gate that owns it can re-read it");
+        assertEquals(first.getGateStructureBlocks().size(), again.getGateStructureBlocks().size());
+    }
+
+    @Test
+    void onlyAGateWhoseShapeIsALoadedRingIsVersionThree() throws Exception
+    {
+        load(RING, PLAIN);
+        final Stargate v3 = new Stargate();
+        v3.setGateShapeName("Ring5");
+        final Stargate v2 = new Stargate();
+        v2.setGateShapeName("Standard");
+        assertTrue(DhdFirstDetection.isVersion3(v3));
+        assertFalse(DhdFirstDetection.isVersion3(v2));
+        assertFalse(DhdFirstDetection.isVersion3(null));
+    }
+
+    @Test
+    void theChosenScanNeverExceedsItsBudgetEvenAtTheCeiling()
+    {
+        assertEquals(16, DhdRange.MAX);
+        assertTrue(Math.pow((2 * DhdRange.MAX) + 1, 3) < DhdFirstDetection.SCAN_BUDGET,
+            "the ceiling's own cube fits one scan, so the ceiling is searchable");
+        assertTrue(2 * Math.pow((2 * DhdRange.MAX) + 1, 3) < DhdFirstDetection.READ_BUDGET + 20_000);
     }
 }

@@ -1,5 +1,6 @@
 package com.wormhole_xtreme.wormhole;
 
+import com.wormhole_xtreme.wormhole.logic.DhdFirstDetection;
 import java.util.logging.Level;
 
 import org.bukkit.Location;
@@ -299,6 +300,8 @@ class WormholeXTremeBlockListener implements Listener
     @EventHandler(ignoreCancelled = true)
     public void onBlockBreak(final BlockBreakEvent event)
     {
+        DhdFirstDetection.blockChanged(event.getBlock().getWorld(), event.getBlock().getX(),
+            event.getBlock().getY(), event.getBlock().getZ());
         final Block block = event.getBlock();
         final Player player = event.getPlayer();
         // What they broke is drawn over by a mirror's view: the real block behind is not theirs to touch.
@@ -396,6 +399,7 @@ class WormholeXTremeBlockListener implements Listener
     public void onBlockPlace(final BlockPlaceEvent event)
     {
         final Block block = event.getBlockPlaced();
+        DhdFirstDetection.blockChanged(block.getWorld(), block.getX(), block.getY(), block.getZ());
         final Player player = event.getPlayer();
         // Into a spot drawn over by a mirror's view: it would be built unseen behind the view.
         if (WindowClicks.drew(player, block))

@@ -21,6 +21,7 @@ import com.wormhole_xtreme.wormhole.command.handlers.RegenerateCommand;
 import com.wormhole_xtreme.wormhole.config.ConfigManager;
 import com.wormhole_xtreme.wormhole.events.StargateShutdownEvent;
 import com.wormhole_xtreme.wormhole.integration.RegionFlags;
+import com.wormhole_xtreme.wormhole.logic.DhdFirstDetection;
 import com.wormhole_xtreme.wormhole.logic.StargateHelper;
 import com.wormhole_xtreme.wormhole.model.GateQuota;
 import com.wormhole_xtreme.wormhole.model.GateSpacing;
@@ -290,7 +291,27 @@ public final class GateInteractionHandler
                 ? StargateHelper.checkStargate(clickedBlock, facing, shape) : null;
         }
         WormholeXTreme.getThisPlugin().prettyLog(Level.FINEST, "Attempting to find any gate shapes!");
-        return StargateHelper.checkNewStargate(clickedBlock, facing);
+        final Stargate legacy = StargateHelper.checkNewStargate(clickedBlock, facing);
+        return legacy != null ? legacy : detectVersion3(player, clickedBlock, facing);
+    }
+
+    /**
+     * A version 3 gate at this click, for a player who may build. Only a builder pays for the search
+     * (the same permission a new gate needs anyway), once and with the click's own facing; an
+     * ambiguity is told to the player.
+     */
+    private static Stargate detectVersion3(final Player player, final Block clickedBlock, final BlockFace facing)
+    {
+        if (!WXPermissions.checkWXPermissions(player, PermissionType.BUILD))
+        {
+            return null;
+        }
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(clickedBlock, facing, true);
+        if (outcome.ambiguity() != null)
+        {
+            player.sendMessage(ChatText.error(outcome.ambiguity()));
+        }
+        return outcome.gate();
     }
 
     /**
@@ -348,6 +369,10 @@ public final class GateInteractionHandler
         try
         {
             Stargate found = detectAnyFacing(clickedBlock, resolveClickDirection(clickedBlock, direction));
+            if (found == null && resolveClickDirection(clickedBlock, direction) != null)
+            {
+                found = detectVersion3(player, clickedBlock, resolveClickDirection(clickedBlock, direction));
+            }
             if (found == null)
             {
                 player.sendMessage(ChatText.error(Messages.get(player, "gate.design.none-clicked")));

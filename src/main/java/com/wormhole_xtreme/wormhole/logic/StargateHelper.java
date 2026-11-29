@@ -118,7 +118,7 @@ public final class StargateHelper
                 }
             }
         }
-        return best != null ? best : DhdFirstDetection.detectOrNull(clickedBlock, direction, enabledOnly);
+        return best;
     }
 
     /**
@@ -231,10 +231,18 @@ public final class StargateHelper
         private final World world;
         private final GateGrid grid;
 
+        private final ReadBudget budget;
+
         GateFrame(final World world, final GateGrid grid)
+        {
+            this(world, grid, null);
+        }
+
+        GateFrame(final World world, final GateGrid grid, final ReadBudget budget)
         {
             this.world = world;
             this.grid = grid;
+            this.budget = budget;
         }
 
         /**
@@ -250,6 +258,10 @@ public final class StargateHelper
          */
         Block blockAt(final int layerIdx, final int row, final int col)
         {
+            if (budget != null)
+            {
+                budget.charge();
+            }
             return world.getBlockAt(grid.x(layerIdx, col), grid.y(row), grid.z(layerIdx, col));
         }
 
@@ -428,9 +440,19 @@ public final class StargateHelper
      */
     static Stargate matchAtGrid(final Block clickedBlock, final GateGrid grid, final Stargate3DShape shape)
     {
+        return matchAtGrid(clickedBlock, grid, shape, null);
+    }
+
+    /**
+     * {@link #matchAtGrid(Block, GateGrid, Stargate3DShape)} with every block read charged to a budget,
+     * which throws {@link ReadBudget.Exceeded} when it is spent. Null for no limit.
+     */
+    static Stargate matchAtGrid(final Block clickedBlock, final GateGrid grid, final Stargate3DShape shape,
+        final ReadBudget budget)
+    {
         final List<StargateShapeLayer> shapeLayers = shape.getShapeLayers();
         final World world = clickedBlock.getWorld();
-        final GateFrame frame = new GateFrame(world, grid);
+        final GateFrame frame = new GateFrame(world, grid, budget);
         final int numLayers = shapeLayers.size();
 
         // Resolve the palette from what is actually standing in the world rather than

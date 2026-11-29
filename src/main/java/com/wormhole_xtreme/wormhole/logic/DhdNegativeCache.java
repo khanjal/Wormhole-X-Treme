@@ -1,0 +1,94 @@
+package com.wormhole_xtreme.wormhole.logic;
+
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
+
+import org.bukkit.World;
+
+/**
+ * A short-lived memo of "no ring near this DHD block", so a builder pressing the same button
+ * again does not pay for the search again (plan #46, piece 3).
+ *
+ * <p>An entry lasts {@link #TTL_MS} and is dropped as soon as a block changes near it, because the
+ * ring may just have been finished. Bounded: past {@link #MAX_ENTRIES} the memo empties itself.
+ */
+final class DhdNegativeCache
+{
+    /** How long a miss is believed, in milliseconds. */
+    static final long TTL_MS = 30_000L;
+
+    /** The most misses remembered at once. */
+    static final int MAX_ENTRIES = 512;
+
+    /** A block change this near (in blocks, each axis) can finish a ring a DHD was looking for. */
+    static final int SPAN = DhdRange.MAX + 20;
+
+    private record Entry(String world, int x, int y, int z, long expires) {}
+
+    private static final ConcurrentHashMap<String, Entry> MISSES = new ConcurrentHashMap<>();
+
+    /** Where the time comes from; a test sets it. */
+    static LongSupplier clock = System::currentTimeMillis;
+
+    private DhdNegativeCache() {}
+
+    private static String key(final World w, final int x, final int y, final int z)
+    {
+        return w.getName() + ':' + x + ':' + y + ':' + z;
+    }
+
+    /** @return true if a search from this block found nothing a moment ago and nothing nearby has changed since */
+    static boolean missed(final World world, final int x, final int y, final int z)
+    {
+        final Entry e = MISSES.get(key(world, x, y, z));
+        if (e == null)
+        {
+            return false;
+        }
+        if (e.expires() < clock.getAsLong())
+        {
+            MISSES.remove(key(world, x, y, z));
+            return false;
+        }
+        return true;
+    }
+
+    /** Remembers that a search from this block found nothing. */
+    static void remember(final World world, final int x, final int y, final int z)
+    {
+        if (MISSES.size() >= MAX_ENTRIES)
+        {
+            MISSES.clear();
+        }
+        MISSES.put(key(world, x, y, z), new Entry(world.getName(), x, y, z, clock.getAsLong() + TTL_MS));
+    }
+
+    /**
+     * Forgets every miss a change at this block could have undone.
+     *
+     * @param world
+     *            where the block is
+     */
+    static void blockChanged(final World world, final int x, final int y, final int z)
+    {
+        if (MISSES.isEmpty())
+        {
+            return;
+        }
+        final String name = world.getName();
+        MISSES.values().removeIf(e -> e.world().equals(name) && Math.abs(e.x() - x) <= SPAN
+            && Math.abs(e.y() - y) <= SPAN && Math.abs(e.z() - z) <= SPAN);
+    }
+
+    /** Forgets everything, as when the shapes are reloaded. */
+    static void clear()
+    {
+        MISSES.clear();
+    }
+
+    /** @return how many misses are held */
+    static int size()
+    {
+        return MISSES.size();
+    }
+}

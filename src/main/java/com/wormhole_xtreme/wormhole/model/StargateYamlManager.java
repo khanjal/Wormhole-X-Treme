@@ -356,7 +356,11 @@ public class StargateYamlManager
         {
             return;
         }
-        final StargateShape shape = StargateShapeRegistry.getStargateShape(shapeName);
+        StargateShape shape = StargateShapeRegistry.getStargateShape(shapeName);
+        if (shape == null)
+        {
+            shape = V3ShapeRegistry.getRings().get(shapeName);
+        }
         if (shape != null)
         {
             s.setGateShape(shape);

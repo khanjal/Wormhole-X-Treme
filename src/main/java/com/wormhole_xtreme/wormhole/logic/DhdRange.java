@@ -1,7 +1,6 @@
 package com.wormhole_xtreme.wormhole.logic;
 
 import com.wormhole_xtreme.wormhole.model.DhdShape;
-import com.wormhole_xtreme.wormhole.model.ShapeV3Rules;
 
 /**
  * How far a DHD may stand from its ring (plan #46, "Near").
@@ -16,8 +15,13 @@ public final class DhdRange
     /** The plan's recommended default, in blocks. */
     public static final int DEFAULT = 12;
 
-    /** The hard ceiling, in blocks; the same number a DHD type's {@code RANGE=} is held to. */
-    public static final int MAX = ShapeV3Rules.MAX_RANGE;
+    /**
+     * The ceiling on the range detection will search, in blocks. The plan recommended 32, but a cube
+     * that size is 274,000 blocks, past what one click may read ({@link DhdFirstDetection#READ_BUDGET}),
+     * so it is 16 here: a {@code RANGE=} up to {@code ShapeV3Rules.MAX_RANGE} is accepted in a file and
+     * held to this.
+     */
+    public static final int MAX = 16;
 
     private DhdRange() {}
 

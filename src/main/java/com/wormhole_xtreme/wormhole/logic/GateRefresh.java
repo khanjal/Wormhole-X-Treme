@@ -44,7 +44,10 @@ public final class GateRefresh
             // An open gate's partner holds this object; swapping it mid-wormhole would strand that link.
             return null;
         }
-        final Stargate fresh = redetect(button, facing);
+        // A version 3 gate is re-read by its own ring and DHD; a version 2 gate never falls through to them.
+        final Stargate fresh = DhdFirstDetection.isVersion3(existing)
+            ? DhdFirstDetection.redetect(button, existing.getGateFacing() != null ? existing.getGateFacing() : facing, existing).gate()
+            : redetect(button, facing);
         if (fresh == null)
         {
             return null;
