@@ -778,4 +778,26 @@ class DhdFirstDetectionTest
         assertFalse(DhdFirstDetection.isVersion3(null));
     }
 
+
+    @Test
+    void aPlacedRingIsFoundByItselfEvenWithAnotherRingEquallyNear() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(-10, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final Stargate left = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(left);
+        final java.util.Set<String> frame = new java.util.TreeSet<>();
+        left.getGateStructureBlocks().forEach(l -> frame.add(l.getBlockX() + "," + l.getBlockY() + "," + l.getBlockZ()));
+        DhdNegativeCache.clear();
+        buildRing(10, 64, 100);
+
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "any ring nearby: now ambiguous");
+        final Stargate exact = DhdFirstDetection.detectExact(button, BlockFace.NORTH, V3ShapeRegistry.getRings().get("Ring5"), frame).gate();
+
+        assertNotNull(exact, "the ring that was placed, at the frame that was placed");
+        assertTrue(exact.getGateStructureBlocks().stream().allMatch(l -> l.getBlockX() < 0));
+        assertNull(DhdFirstDetection.detectExact(button, BlockFace.NORTH, V3ShapeRegistry.getRings().get("Ring5"),
+            java.util.Set.of("1,2,3")).gate(), "and no other frame will do");
+    }
 }

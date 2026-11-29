@@ -286,13 +286,17 @@ public final class GateBlueprint
      *            the cardinal direction the player looks
      * @param dhdDistance
      *            blocks between the DHD's holder and the ring's front plane when the ring names no spot; at
-     *            least 1, and within the DHD type's range
-     * @return the two grids, or empty if the DHD would stand in the ring's opening, woosh or exits, or too far
+     *            least 1, raised to the ring's depth so none of its layers reaches the DHD, and within the DHD
+     *            type's range
+     * @return the two grids, or empty if the DHD would stand in the ring's opening, woosh, exits or frame, or too far
      */
     public static java.util.Optional<RingStand> ringStand(final RingShape ring, final DhdShape dhd, final int feetX,
         final int feetY, final int feetZ, final BlockFace looking, final int dhdDistance)
     {
-        if (dhdDistance < 1 || dhdDistance > DhdRange.of(dhd))
+        // Ring layers in front of its first stand between the ring's plane and the DHD, as they do for a version 2
+        // shape, so the ring steps back by its depth: no frame block lands on the holder or the button.
+        final int distance = Math.max(dhdDistance, lastBuiltLayer(ring.getShapeLayers()));
+        if (dhdDistance < 1 || distance > DhdRange.of(dhd))
         {
             return java.util.Optional.empty();
         }
@@ -311,8 +315,8 @@ public final class GateBlueprint
         else
         {
             final int width = ringWidth(ring);
-            final int planeX = holderX + (dhdDistance * looking.getModX());
-            final int planeZ = holderZ + (dhdDistance * looking.getModZ());
+            final int planeX = holderX + (distance * looking.getModX());
+            final int planeZ = holderZ + (distance * looking.getModZ());
             final int half = (width - 1) / 2;
             ringGrid = new GateGrid(planeX - (half * right.getModX()), feetY, planeZ - (half * right.getModZ()), facing, right);
         }
@@ -341,8 +345,8 @@ public final class GateBlueprint
     }
 
     /**
-     * Whether any cell of a DHD (its frame, the holders and what hangs on them, the free redstone cells) falls
-     * in the ring's opening, woosh or exits.
+     * Whether any cell of a DHD (its frame, the holders and what hangs on them) falls in the ring's opening,
+     * woosh, exits, or its own frame and chevrons: two blocks may not share a cell.
      *
      * @return true if it does, so the DHD may not stand there
      */
@@ -372,6 +376,10 @@ public final class GateBlueprint
                     space.add(ringGrid.x(layerIdx, exit[2]) + "," + ringGrid.y(exit[1]) + "," + ringGrid.z(layerIdx, exit[2]));
                 }
             }
+        }
+        for (final Cell c : of(ring, ringGrid))
+        {
+            space.add(c.x() + "," + c.y() + "," + c.z());
         }
         for (final Cell c : dhdCells(dhd, dhdGrid))
         {

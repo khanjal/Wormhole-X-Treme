@@ -253,19 +253,17 @@ public final class GatePreviews
      * and a test that drives one by hand should not have to pick it out of the other's steps.
      */
     static Later irisLater = GatePreviews::schedule;
-    static Detector detector = GatePreviews::findGate;
+    static Detector detector = StargateHelper::checkStargate;
     static Occupied occupied = PreviewPlacer::occupied;
 
-    /**
-     * Finds the gate a placed shape makes from its button: by the shape's own detection for a version 2 shape,
-     * and from the DHD for a version 3 ring (plan #46, piece 5).
-     */
-    static Stargate findGate(final Block button, final BlockFace facing, final Stargate3DShape shape)
+    /** Finds the gate a placed version 3 ring made: that ring, at exactly the frame that was placed. */
+    interface RingDetector
     {
-        return (shape instanceof RingShape)
-            ? com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detect(button, facing, false).gate()
-            : StargateHelper.checkStargate(button, facing, shape);
+        Stargate find(Block button, BlockFace facing, RingShape ring, java.util.Set<String> frame);
     }
+
+    static RingDetector ringDetector = (button, facing, ring, frame) ->
+        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame).gate();
     static GateAt gateAt = PreviewPlacer::gateAt;
 
     static final Map<UUID, List<GatePreview>> PREVIEWS = new HashMap<>();
@@ -1051,7 +1049,9 @@ public final class GatePreviews
         blockData = Bukkit::createBlockData;
         online = Bukkit::getPlayer;
         later = GatePreviews::schedule;
-        detector = GatePreviews::findGate;
+        detector = StargateHelper::checkStargate;
+        ringDetector = (button, facing, ring, frame) ->
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame).gate();
         occupied = PreviewPlacer::occupied;
         gateAt = PreviewPlacer::gateAt;
     }

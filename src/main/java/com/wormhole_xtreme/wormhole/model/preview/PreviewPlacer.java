@@ -16,6 +16,7 @@ import org.bukkit.block.data.FaceAttachable;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Cell;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Part;
 import com.wormhole_xtreme.wormhole.logic.StargateHelper;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
 import com.wormhole_xtreme.wormhole.model.preview.GatePreviews.Outcome;
@@ -59,8 +60,24 @@ final class PreviewPlacer
             return (button == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.REPAIRED, List.of(), under, button);
         }
         final Stargate gate = (button == null) ? null
-            : GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
+            : (preview.shape() instanceof RingShape ring)
+                ? GatePreviews.ringDetector.find(button, preview.grid().facing(), ring, frameOf(preview))
+                : GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
         return (gate == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.PLACED, List.of(), gate, button);
+    }
+
+    /** The keys of the ring's own frame and chevron blocks, which a gate found from the DHD must have exactly. */
+    private static java.util.Set<String> frameOf(final GatePreview preview)
+    {
+        final java.util.Set<String> keys = new java.util.TreeSet<>();
+        for (final Cell cell : preview.cells())
+        {
+            if (!cell.dhd() && (cell.part() == Part.FRAME || cell.part() == Part.CHEVRON))
+            {
+                keys.add(cell.x() + "," + cell.y() + "," + cell.z());
+            }
+        }
+        return keys;
     }
 
     /** Why some cell cannot be built in, or null if every one can. */

@@ -204,4 +204,41 @@ class GateBlueprintV3Test
             palette, Material.STONE_BUTTON));
         assertFalse(needs.isEmpty());
     }
+
+    /** A ring three layers deep: its front layer has a frame block, which must not land on the DHD. */
+    private static final String[] DEEP_RING = {
+        "Name=Deep", "Version=3", "GateShape=", "",
+        "Layer#1=", "[S][S][S]", "[S][P][S]", "[S][S:EP][S]", "",
+        "Layer#2=", "[I][I][I]", "[I][I][I]", "[I][I][I]", "",
+        "Layer#3=", "[S][S][S]", "[I][I][I]", "[I][I][I]", ""};
+
+    @Test
+    void aDeepRingStepsBackSoNoLayerLandsOnTheDhdWhateverTheRequestedDistance()
+    {
+        final RingShape ring = new RingShape(DEEP_RING);
+        final DhdShape dhd = new DhdShape(PLAIN);
+
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 1).orElseThrow();
+        final List<Cell> cells = GateBlueprint.of(ring, at.ring(), dhd, at.dhd());
+
+        keys(cells);
+        assertTrue(cells.stream().filter(c -> !c.dhd()).allMatch(c -> c.z() >= 3), "the ring's nearest layer is behind the DHD");
+    }
+
+    @Test
+    void aDeepRingTheDhdsRangeCannotReachIsRefused()
+    {
+        final RingShape ring = new RingShape(DEEP_RING);
+        final DhdShape near = new DhdShape(new String[] {"Name=Near", "Version=3", "Type=DHD", "RANGE=2", "Layer#1=", "[S:A]"});
+
+        assertTrue(GateBlueprint.ringStand(ring, near, 0, 64, 0, BlockFace.SOUTH, 1).isEmpty(), "it needs 3 blocks of depth, the type allows 2");
+    }
+
+    @Test
+    void aDhdOnTheRingsOwnFrameIsRefusedSoNoCellHoldsTwoBlocks()
+    {
+        final String[] onFrame = {"Name=OnFrame", "Version=3", "GateShape=", "",
+            "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S:DHD][S]", ""};
+        assertTrue(GateBlueprint.ringStand(new RingShape(onFrame), new DhdShape(PLAIN), 0, 64, 0, BlockFace.SOUTH, 4).isEmpty());
+    }
 }

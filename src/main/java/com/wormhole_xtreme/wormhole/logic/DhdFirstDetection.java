@@ -275,10 +275,35 @@ public final class DhdFirstDetection
         DhdNegativeCache.blockChanged(world, x, y, z);
     }
 
+    /**
+     * Finds the gate that standing a given ring made, and no other: the ring is the only one tried, and the
+     * frame it finds must be exactly the one given. For placing a preview, which knows what it built; another
+     * ring nearby cannot make it ambiguous or give a different gate.
+     *
+     * @param button
+     *            the DHD button just placed
+     * @param facing
+     *            the way it faces
+     * @param ring
+     *            the ring that was placed
+     * @param frame
+     *            the keys ({@code x,y,z}) of the ring's frame and chevron blocks as placed
+     * @return the outcome; never null
+     */
+    public static Outcome detectExact(final Block button, final BlockFace facing, final RingShape ring, final Set<String> frame)
+    {
+        return detect(button, facing, false, null, Map.of(ring.getShapeName(), ring), frame);
+    }
+
     private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
         final Stargate existing)
     {
-        final Map<String, RingShape> rings = V3ShapeRegistry.getRings();
+        return detect(clicked, facing, enabledOnly, existing, V3ShapeRegistry.getRings(), null);
+    }
+
+    private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
+        final Stargate existing, final Map<String, RingShape> rings, final Set<String> requiredFrame)
+    {
         final Map<String, DhdShape> dhds = V3ShapeRegistry.getDhds();
         if (rings.isEmpty() || dhds.isEmpty() || clicked == null || facing == null)
         {
@@ -294,7 +319,8 @@ public final class DhdFirstDetection
         {
             return Outcome.NONE;
         }
-        if (existing == null && DhdNegativeCache.missed(world, holder.getX(), holder.getY(), holder.getZ(), facing))
+        final boolean memo = existing == null && requiredFrame == null;
+        if (memo && DhdNegativeCache.missed(world, holder.getX(), holder.getY(), holder.getZ(), facing))
         {
             return Outcome.NONE;
         }
@@ -302,13 +328,13 @@ public final class DhdFirstDetection
         Outcome outcome;
         try
         {
-            outcome = search(world, clicked, holder, facing, enabledOnly, existing, rings.values(), dhds.values(), budget);
+            outcome = search(world, clicked, holder, facing, enabledOnly, existing, rings.values(), dhds.values(), budget, requiredFrame);
         }
         catch (final ReadBudget.Exceeded spent)
         {
             outcome = Outcome.NONE;
         }
-        if (existing == null && outcome.gate() == null && outcome.ambiguity() == null)
+        if (memo && outcome.gate() == null && outcome.ambiguity() == null)
         {
             DhdNegativeCache.remember(world, holder.getX(), holder.getY(), holder.getZ(), facing);
         }
@@ -317,7 +343,7 @@ public final class DhdFirstDetection
 
     private static Outcome search(final World world, final Block clicked, final Block holder, final BlockFace facing,
         final boolean enabledOnly, final Stargate existing, final Iterable<RingShape> rings,
-        final Iterable<DhdShape> dhds, final ReadBudget budget)
+        final Iterable<DhdShape> dhds, final ReadBudget budget, final Set<String> requiredFrame)
     {
         final DhdMatch dhd = bestDhd(world, holder, facing, dhds, budget);
         if (dhd == null)
@@ -349,7 +375,7 @@ public final class DhdFirstDetection
         {
             return Outcome.NONE;
         }
-        final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, existing, budget);
+        final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, existing, budget, requiredFrame);
         return choose(world, clicked, dhd, placements);
     }
 
@@ -589,7 +615,7 @@ public final class DhdFirstDetection
 
     private static List<Placement> placements(final Block clicked, final Block holder, final DhdMatch dhd,
         final int range, final List<RingShape> rings, final List<int[]> candidates, final Stargate existing,
-        final ReadBudget budget)
+        final ReadBudget budget, final Set<String> requiredFrame)
     {
         final World world = clicked.getWorld();
         final Set<String> dhdCells = dhdCells(dhd);
@@ -622,7 +648,7 @@ public final class DhdFirstDetection
                         continue;
                     }
                     final Placement placement = fit(world, holder, range, dhdCells, ring, gate, grid, existing);
-                    if (placement != null)
+                    if (placement != null && (requiredFrame == null || requiredFrame.equals(placement.frame())))
                     {
                         found.putIfAbsent(ring.getShapeName() + "|" + placement.frame(), placement);
                     }

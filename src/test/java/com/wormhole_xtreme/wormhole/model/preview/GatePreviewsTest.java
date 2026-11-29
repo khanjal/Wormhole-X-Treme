@@ -5397,7 +5397,13 @@ class GatePreviewsTest
     void placingARingBuildsItsFrameAndItsDhdAndFindsTheGateFromTheButton()
     {
         obsidianFramesAreFindable();
-        final Stargate gate = detectsAGate();
+        final Stargate gate = mock(Stargate.class);
+        final List<Object[]> ringSearches = new ArrayList<>();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame) ->
+        {
+            ringSearches.add(new Object[] { button, facing, ringShape, frame });
+            return gate;
+        };
         final com.wormhole_xtreme.wormhole.model.RingShape ring = new com.wormhole_xtreme.wormhole.model.RingShape(new String[] {
             "Name=Ring5", "Version=3", "GateShape=", "",
             "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""});
@@ -5417,10 +5423,14 @@ class GatePreviewsTest
             assertEquals((cell.part() == Part.BUTTON) ? Material.STONE_BUTTON : Material.OBSIDIAN,
                 standing.get(List.of(cell.x(), cell.y(), cell.z())), cell.toString());
         }
-        assertEquals(1, detected.size());
-        assertEquals(placed.button(), detected.get(0)[0]);
-        assertEquals(at.ring().facing(), detected.get(0)[1], "the button faces the way the ring does");
-        assertEquals(ring, detected.get(0)[2]);
+        assertEquals(0, detected.size(), "a ring is not looked for by the version 2 detector");
+        assertEquals(1, ringSearches.size());
+        assertEquals(placed.button(), ringSearches.get(0)[0]);
+        assertEquals(at.ring().facing(), ringSearches.get(0)[1], "the button faces the way the ring does");
+        assertEquals(ring, ringSearches.get(0)[2]);
+        assertEquals(cells.stream().filter(c -> !c.dhd() && c.part() == Part.FRAME)
+            .map(c -> c.x() + "," + c.y() + "," + c.z()).collect(java.util.stream.Collectors.toSet()), ringSearches.get(0)[3],
+            "asked for exactly the frame that was placed");
         assertTrue(spawned.isEmpty(), "nothing drawn");
     }
 }
