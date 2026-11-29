@@ -139,6 +139,19 @@ final class GatePreview implements GateIris
         maxZ = cells.stream().mapToInt(Cell::z).max().orElse(0);
     }
 
+    /** The name of the DHD type placed with a version 3 ring, or null for a version 2 shape. */
+    private String dhdType;
+
+    String dhdType()
+    {
+        return dhdType;
+    }
+
+    void dhdType(final String name)
+    {
+        dhdType = name;
+    }
+
     World world()
     {
         return world;

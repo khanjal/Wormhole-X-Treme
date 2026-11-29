@@ -259,11 +259,12 @@ public final class GatePreviews
     /** Finds the gate a placed version 3 ring made: that ring, at exactly the frame that was placed. */
     interface RingDetector
     {
-        Stargate find(Block button, BlockFace facing, RingShape ring, java.util.Set<String> frame);
+        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome find(Block button, BlockFace facing, RingShape ring,
+            java.util.Set<String> frame, String dhdType, BlockFace ringFacing);
     }
 
-    static RingDetector ringDetector = (button, facing, ring, frame) ->
-        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame).gate();
+    static RingDetector ringDetector = (button, facing, ring, frame, dhdType, ringFacing) ->
+        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame, dhdType, ringFacing);
     static GateAt gateAt = PreviewPlacer::gateAt;
 
     static final Map<UUID, List<GatePreview>> PREVIEWS = new HashMap<>();
@@ -311,7 +312,7 @@ public final class GatePreviews
     private static Shown stand(final Player owner, final Stargate3DShape shape, final MaterialGroup group,
         final World world, final GateGrid grid)
     {
-        return stand(owner, shape, group, world, grid, grid == null ? null : GateBlueprint.of(shape, grid));
+        return stand(owner, shape, group, world, grid, grid == null ? null : GateBlueprint.of(shape, grid), null);
     }
 
     /**
@@ -342,11 +343,11 @@ public final class GatePreviews
             return Shown.NO_DHD;
         }
         return stand(owner, ring, group, owner.getWorld(), at.get().ring(),
-            GateBlueprint.of(ring, at.get().ring(), dhd, at.get().dhd()));
+            GateBlueprint.of(ring, at.get().ring(), dhd, at.get().dhd()), dhd.getName());
     }
 
     private static Shown stand(final Player owner, final Stargate3DShape shape, final MaterialGroup group,
-        final World world, final GateGrid grid, final List<GateBlueprint.Cell> cells)
+        final World world, final GateGrid grid, final List<GateBlueprint.Cell> cells, final String dhdType)
     {
         // Asking counts as using build commands even when this one cannot be shown.
         touch(owner.getUniqueId());
@@ -356,6 +357,7 @@ public final class GatePreviews
         }
         final GatePreview preview = new GatePreview(world, shape, grid, Palette.of(shape, group),
             cells, GateBlueprint.openingOf(shape, grid), GateBlueprint.wooshOf(shape, grid));
+        preview.dhdType(dhdType);
         // The classic gate: a Standard palette draws its chevrons as frame, as the original gates
         // were built, until -chevrons shows them. A shape that pins its own chevrons shows them.
         preview.plainChevrons(classic(shape, group));
@@ -701,6 +703,7 @@ public final class GatePreviews
         final GatePreview preview = new GatePreview(world, ring, at.ring(), Palette.of(ring, group),
             GateBlueprint.of(ring, at.ring(), dhd, at.dhd()), GateBlueprint.openingOf(ring, at.ring()),
             GateBlueprint.wooshOf(ring, at.ring()));
+        preview.dhdType(dhd.getName());
         preview.plainChevrons(classic(ring, group));
         return PreviewPlacer.place(preview, false);
     }
@@ -1050,8 +1053,8 @@ public final class GatePreviews
         online = Bukkit::getPlayer;
         later = GatePreviews::schedule;
         detector = StargateHelper::checkStargate;
-        ringDetector = (button, facing, ring, frame) ->
-            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame).gate();
+        ringDetector = (button, facing, ring, frame, dhdType, ringFacing) ->
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detectExact(button, facing, ring, frame, dhdType, ringFacing);
         occupied = PreviewPlacer::occupied;
         gateAt = PreviewPlacer::gateAt;
     }

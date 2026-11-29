@@ -16,6 +16,7 @@ import org.bukkit.block.data.FaceAttachable;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Cell;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Part;
 import com.wormhole_xtreme.wormhole.logic.StargateHelper;
+import com.wormhole_xtreme.wormhole.logic.DhdRange;
 import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
@@ -48,21 +49,45 @@ final class PreviewPlacer
         {
             return refused(unreachable);
         }
+        final boolean ring = preview.shape() instanceof RingShape;
+        final Outcome beyond = ring ? ringUnreachable(preview, all) : null;
+        if (beyond != null)
+        {
+            return refused(beyond);
+        }
         final Stargate under = overAGate ? gateUnder(preview.world(), all) : null;
         final List<String> inTheWay = inTheWay(preview, all, under);
         if (!inTheWay.isEmpty())
         {
             return new Placed(Outcome.IN_THE_WAY, inTheWay, null, null);
         }
-        final Block button = build(preview);
+        final java.util.List<Runnable> undo = ring ? new java.util.ArrayList<>() : null;
+        final Block button = build(preview, undo);
         if (under != null)
         {
             return (button == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.REPAIRED, List.of(), under, button);
         }
-        final Stargate gate = (button == null) ? null
-            : (preview.shape() instanceof RingShape ring)
-                ? GatePreviews.ringDetector.find(button, preview.grid().facing(), ring, frameOf(preview))
-                : GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
+        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome found = null;
+        Stargate gate = null;
+        if (button != null && preview.shape() instanceof RingShape ringShape)
+        {
+            found = GatePreviews.ringDetector.find(button, preview.grid().facing(), ringShape, frameOf(preview),
+                preview.dhdType(), preview.grid().facing());
+            gate = found.gate();
+        }
+        else if (button != null)
+        {
+            gate = GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
+        }
+        if (gate == null && undo != null)
+        {
+            // A ring that was built and not found is put back as it was, not left standing as stray blocks.
+            undo.forEach(Runnable::run);
+            if (found != null && found.ambiguity() != null)
+            {
+                return new Placed(Outcome.NOT_FOUND, List.of(found.ambiguity()), null, null);
+            }
+        }
         return (gate == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.PLACED, List.of(), gate, button);
     }
 
@@ -78,6 +103,42 @@ final class PreviewPlacer
             }
         }
         return keys;
+    }
+
+    /**
+     * Why a version 3 ring cannot be placed, before one block is: any cell outside the world's height, and any
+     * chunk its search would need (the ring's reach around every cell) that is not loaded.
+     */
+    private static Outcome ringUnreachable(final GatePreview preview, final List<Cell> all)
+    {
+        final World world = preview.world();
+        final int reach = DhdRange.MAX + 8;
+        int minX = Integer.MAX_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (final Cell cell : all)
+        {
+            if (cell.y() < world.getMinHeight() || cell.y() >= world.getMaxHeight())
+            {
+                return Outcome.OUTSIDE_BORDER;
+            }
+            minX = Math.min(minX, cell.x());
+            maxX = Math.max(maxX, cell.x());
+            minZ = Math.min(minZ, cell.z());
+            maxZ = Math.max(maxZ, cell.z());
+        }
+        for (int cx = (minX - reach) >> 4; cx <= (maxX + reach) >> 4; cx++)
+        {
+            for (int cz = (minZ - reach) >> 4; cz <= (maxZ + reach) >> 4; cz++)
+            {
+                if (!world.isChunkLoaded(cx, cz))
+                {
+                    return Outcome.NOT_LOADED;
+                }
+            }
+        }
+        return null;
     }
 
     /** Why some cell cannot be built in, or null if every one can. */
@@ -104,7 +165,7 @@ final class PreviewPlacer
      *
      * @return the button's block, or null for a shape without one
      */
-    private static Block build(final GatePreview preview)
+    private static Block build(final GatePreview preview, final java.util.List<Runnable> undo)
     {
         Block button = null;
         for (final Cell cell : preview.cells())
@@ -114,12 +175,20 @@ final class PreviewPlacer
             {
                 button = block;
             }
-            if ((cell.part() != Part.DIAL_SIGN) && !alreadyRight(preview, cell, block))
+            // A dial sign is left to the builder to write, except for a version 3 ring with a sign DHD: its type is
+            // only found with the sign hung, so it is placed (blank) with the rest.
+            final boolean placeSign = cell.part() == Part.DIAL_SIGN && undo != null;
+            if ((cell.part() != Part.DIAL_SIGN || placeSign) && !alreadyRight(preview, cell, block))
             {
                 final BlockData data = PreviewFrame.blockDataFor(preview, cell);
                 if (data instanceof FaceAttachable attached)
                 {
                     attached.setAttachedFace(FaceAttachable.AttachedFace.WALL);
+                }
+                if (undo != null)
+                {
+                    final BlockData before = block.getBlockData();
+                    undo.add(() -> block.setBlockData(before, false));
                 }
                 CoreProtectLog.placing(CoreProtectLog.PLUGIN_USER, block, data.getMaterial(), data);
                 block.setBlockData(data, false);

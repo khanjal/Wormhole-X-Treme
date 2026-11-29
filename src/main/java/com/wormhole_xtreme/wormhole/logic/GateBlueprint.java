@@ -452,8 +452,10 @@ public final class GateBlueprint
                 continue;
             }
             final Map<Long, Integer> waves = wavesOf(layer);
-            final boolean dhdLayer = waves.isEmpty() && layer.getLayerPortalPositions().isEmpty()
-                && !edgesOpening(layer, layers.get(layerIdx - 1));
+            // A version 3 ring has no DHD in it, so no layer of it is ever "the DHD's": a frame-only layer in front is
+            // the ring's own (the guess is for a version 2 shape, whose DHD is part of the template).
+            final boolean dhdLayer = !(shape instanceof RingShape) && waves.isEmpty()
+                && layer.getLayerPortalPositions().isEmpty() && !edgesOpening(layer, layers.get(layerIdx - 1));
             addAll(cells, grid, layerIdx, layer.getLayerBlockPositions(), Part.FRAME, waves, dhdLayer);
             addChevrons(cells, grid, layerIdx, layer, waves, dhdLayer);
             if (layerIdx == shape.getShapeActivationLayer())

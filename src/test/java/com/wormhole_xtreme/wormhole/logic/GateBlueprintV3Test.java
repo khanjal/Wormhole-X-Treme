@@ -222,7 +222,10 @@ class GateBlueprintV3Test
         final List<Cell> cells = GateBlueprint.of(ring, at.ring(), dhd, at.dhd());
 
         keys(cells);
-        assertTrue(cells.stream().filter(c -> !c.dhd()).allMatch(c -> c.z() >= 3), "the ring's nearest layer is behind the DHD");
+        assertEquals(11, cells.stream().filter(c -> !c.dhd() && c.part() == Part.FRAME).count(),
+            "all the ring's frame, the third layer's too: no layer of a ring is taken for the DHD's");
+        assertTrue(cells.stream().filter(c -> !c.dhd()).allMatch(c -> c.z() > 1), "and every ring block is behind the DHD's holder (z 1)");
+        assertTrue(cells.stream().filter(c -> !c.dhd()).anyMatch(c -> c.z() == 2), "the third layer stands just behind it");
     }
 
     @Test

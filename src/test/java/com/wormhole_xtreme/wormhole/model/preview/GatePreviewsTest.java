@@ -219,6 +219,8 @@ class GatePreviewsTest
 
         world = mock(World.class);
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.getMinHeight()).thenReturn(-64);
+        when(world.getMaxHeight()).thenReturn(320);
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
         {
             final Block block = mock(Block.class);
@@ -226,6 +228,19 @@ class GatePreviewsTest
                 (standing.get(List.of(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2))) == null) ? Material.AIR
                     : standing.get(List.of(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)))));
             final List<Integer> at = List.of(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+            final int bx = at.get(0);
+            final int by = at.get(1);
+            final int bz = at.get(2);
+            when(block.getX()).thenReturn(bx);
+            when(block.getY()).thenReturn(by);
+            when(block.getZ()).thenReturn(bz);
+            when(block.getWorld()).thenReturn(world);
+            when(block.getLocation()).thenReturn(new Location(world, bx, by, bz));
+            when(block.getRelative(any(BlockFace.class))).thenAnswer(r ->
+            {
+                final BlockFace face = r.getArgument(0, BlockFace.class);
+                return world.getBlockAt(bx + face.getModX(), by + face.getModY(), bz + face.getModZ());
+            });
             // AIR rather than null where nothing stands: that is what a real block answers, and
             // the layering asks whether a cell is air before drawing into it.
             when(block.getType()).thenReturn(standing.getOrDefault(at, Material.AIR));
@@ -5399,10 +5414,10 @@ class GatePreviewsTest
         obsidianFramesAreFindable();
         final Stargate gate = mock(Stargate.class);
         final List<Object[]> ringSearches = new ArrayList<>();
-        GatePreviews.ringDetector = (button, facing, ringShape, frame) ->
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
         {
-            ringSearches.add(new Object[] { button, facing, ringShape, frame });
-            return gate;
+            ringSearches.add(new Object[] { button, facing, ringShape, frame, dhdType, ringFacing });
+            return new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(gate, null);
         };
         final com.wormhole_xtreme.wormhole.model.RingShape ring = new com.wormhole_xtreme.wormhole.model.RingShape(new String[] {
             "Name=Ring5", "Version=3", "GateShape=", "",
@@ -5425,6 +5440,8 @@ class GatePreviewsTest
         }
         assertEquals(0, detected.size(), "a ring is not looked for by the version 2 detector");
         assertEquals(1, ringSearches.size());
+        assertEquals("Plain", ringSearches.get(0)[4], "the DHD type that was placed is the one looked for");
+        assertEquals(at.ring().facing(), ringSearches.get(0)[5], "and the facing it was placed with decides");
         assertEquals(placed.button(), ringSearches.get(0)[0]);
         assertEquals(at.ring().facing(), ringSearches.get(0)[1], "the button faces the way the ring does");
         assertEquals(ring, ringSearches.get(0)[2]);
@@ -5432,5 +5449,187 @@ class GatePreviewsTest
             .map(c -> c.x() + "," + c.y() + "," + c.z()).collect(java.util.stream.Collectors.toSet()), ringSearches.get(0)[3],
             "asked for exactly the frame that was placed");
         assertTrue(spawned.isEmpty(), "nothing drawn");
+    }
+
+    private static final String[] E2E_RING = {
+        "Name=Ring5", "Version=3", "GateShape=", "",
+        "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", "",
+        "Layer#2=", "[I][I][I][I][I]", "[I][I:W#1][I:W#1][I:W#1][I]", "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]", "[I][I][I][I][I]", ""};
+
+    /** A ring three layers deep, the third a frame-only layer, which no DHD guess may take for its own. */
+    private static final String[] E2E_DEEP = {
+        "Name=Deep", "Version=3", "GateShape=", "",
+        "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", "",
+        "Layer#2=", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "",
+        "Layer#3=", "[S][S][S][S][S]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", ""};
+
+    private static final String[] E2E_PLAIN = {"Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"};
+
+    private static final String[] E2E_SIGN = {"Name=Sign", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"};
+
+    private void loadVersionThree() throws Exception
+    {
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("v3place").toFile();
+        final java.io.File rings = new java.io.File(dir, "gate");
+        final java.io.File dhds = new java.io.File(dir, "dhd");
+        org.junit.jupiter.api.Assertions.assertTrue(rings.mkdirs() && dhds.mkdirs());
+        java.nio.file.Files.write(new java.io.File(rings, "Ring5.shape").toPath(), List.of(E2E_RING));
+        java.nio.file.Files.write(new java.io.File(rings, "Deep.shape").toPath(), List.of(E2E_DEEP));
+        java.nio.file.Files.write(new java.io.File(dhds, "Plain.shape").toPath(), List.of(E2E_PLAIN));
+        java.nio.file.Files.write(new java.io.File(dhds, "Sign.shape").toPath(), List.of(E2E_SIGN));
+        com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, dhds);
+        final Switch wall = mock(Switch.class);
+        when(wall.getAttachedFace()).thenReturn(FaceAttachable.AttachedFace.WALL);
+        data.put(Material.STONE_BUTTON, wall);
+        // A search reads tens of thousands of blocks, and a Mockito mock for each is far too slow: these tests
+        // read the world through light blocks that answer from the same map.
+        when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
+            lightBlock(inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class), inv.getArgument(2, Integer.class)));
+    }
+
+    private Block lightBlock(final int x, final int y, final int z)
+    {
+        final List<Integer> at = List.of(x, y, z);
+        return (Block) java.lang.reflect.Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[] {Block.class},
+            (proxy, method, args) -> switch (method.getName())
+            {
+                case "getX" -> x;
+                case "getY" -> y;
+                case "getZ" -> z;
+                case "getWorld" -> world;
+                case "getLocation" -> new Location(world, x, y, z);
+                case "getType" -> standing.getOrDefault(at, Material.AIR);
+                case "getBlockData" -> GatePreviews.blockData.apply(standing.getOrDefault(at, Material.AIR));
+                case "setBlockData" ->
+                {
+                    data.forEach((material, shown) ->
+                    {
+                        if (shown == args[0])
+                        {
+                            standing.put(at, material);
+                        }
+                    });
+                    written.add(at);
+                    yield null;
+                }
+                case "getRelative" ->
+                {
+                    final BlockFace face = (BlockFace) args[0];
+                    yield world.getBlockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
+                }
+                case "hashCode" -> at.hashCode();
+                case "equals" -> args[0] instanceof Block other && other.getX() == x && other.getY() == y && other.getZ() == z;
+                case "toString" -> "Block" + at;
+                default -> null;
+            });
+    }
+
+    /**
+     * Each ring, with each DHD type, facing each way, is placed for real and found again by the real detector:
+     * the frame (every layer of it), the DHD's holder, the button and, for a sign type, the sign.
+     */
+    @Test
+    void everyRingWithEveryDhdTypeFacingEveryWayIsPlacedAndFoundByTheRealDetector() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        for (final String ringName : new String[] {"Ring5", "Deep"})
+        {
+            for (final String dhdName : new String[] {"Plain", "Sign"})
+            {
+                for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST})
+                {
+                    standing.clear();
+                    written.clear();
+                    final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get(ringName);
+                    final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get(dhdName);
+                    final String what = ringName + " + " + dhdName + " looking " + looking;
+                    final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
+
+                    final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+                    assertEquals(GatePreviews.Outcome.PLACED, placed.outcome(), what);
+                    assertEquals(dhdName, placed.gate().getDhdType(), what);
+                    assertEquals(ringName, placed.gate().getGateShapeName(), what);
+                    assertEquals(GateBlueprint.of(ring, at.ring()).stream().filter(c -> c.part() == Part.FRAME || c.part() == Part.CHEVRON).count(),
+                        placed.gate().getGateStructureBlocks().size(), what + ": the whole frame, every layer");
+                }
+            }
+        }
+    }
+
+    /** A ring that was built and not found is put back as it was. */
+    @Test
+    void aRingThatIsNotFoundAfterBuildingIsRemovedAgain() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertFalse(written.isEmpty(), "blocks were placed");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and every one is air again: " + standing);
+    }
+
+    /** What the detector says about ambiguity is kept, not thrown away. */
+    @Test
+    void anAmbiguityTheDetectorReportsIsCarriedToTheCaller() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, "Two gates are equally near");
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertEquals(List.of("Two gates are equally near"), placed.inTheWay());
+    }
+
+    /** Nothing is placed when a chunk the search needs, or the world's height, rules the ring out. */
+    @Test
+    void aRingThatCannotBeFoundAfterwardsIsRefusedBeforeOneBlockIsPlaced() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        when(world.isChunkLoaded(org.mockito.ArgumentMatchers.eq(-2), anyInt())).thenReturn(false);   // beyond the ring's own cells
+        assertEquals(GatePreviews.Outcome.NOT_LOADED, GatePreviews.placeRingAt(world, ring, dhd, null, at).outcome());
+        assertTrue(written.isEmpty(), "no block was placed");
+
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.getMaxHeight()).thenReturn(66);
+        assertEquals(GatePreviews.Outcome.OUTSIDE_BORDER, GatePreviews.placeRingAt(world, ring, dhd, null, at).outcome());
+        assertTrue(written.isEmpty(), "nor above the world");
+    }
+
+    /** A symmetric ring faces the way it was placed, not whichever facing the search met first. */
+    @Test
+    void thePlacedFacingDecidesForASymmetricRing() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.SOUTH})
+        {
+            standing.clear();
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
+            final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+            assertEquals(at.ring().facing(), placed.gate().getGateFacing(), looking.toString());
+        }
     }
 }

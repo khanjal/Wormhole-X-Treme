@@ -293,23 +293,30 @@ public final class DhdFirstDetection
      *            the ring that was placed
      * @param frame
      *            the keys ({@code x,y,z}) of the ring's frame and chevron blocks as placed
+     * @param dhdType
+     *            the DHD type that was placed, the only one tried; null for any
+     * @param ringFacing
+     *            the way the ring was placed facing, which decides for a symmetric ring; null for any
      * @return the outcome; never null
      */
-    public static Outcome detectExact(final Block button, final BlockFace facing, final RingShape ring, final Set<String> frame)
+    public static Outcome detectExact(final Block button, final BlockFace facing, final RingShape ring, final Set<String> frame,
+        final String dhdType, final BlockFace ringFacing)
     {
-        return detect(button, facing, false, null, Map.of(ring.getShapeName(), ring), frame);
+        final DhdShape type = dhdType == null ? null : V3ShapeRegistry.getDhds().get(dhdType);
+        final Map<String, DhdShape> dhds = type != null ? Map.of(type.getName(), type) : V3ShapeRegistry.getDhds();
+        return detect(button, facing, false, null, Map.of(ring.getShapeName(), ring), dhds, frame, ringFacing);
     }
 
     private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
         final Stargate existing)
     {
-        return detect(clicked, facing, enabledOnly, existing, V3ShapeRegistry.getRings(), null);
+        return detect(clicked, facing, enabledOnly, existing, V3ShapeRegistry.getRings(), V3ShapeRegistry.getDhds(), null, null);
     }
 
     private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
-        final Stargate existing, final Map<String, RingShape> rings, final Set<String> requiredFrame)
+        final Stargate existing, final Map<String, RingShape> rings, final Map<String, DhdShape> dhds,
+        final Set<String> requiredFrame, final BlockFace requiredFacing)
     {
-        final Map<String, DhdShape> dhds = V3ShapeRegistry.getDhds();
         if (rings.isEmpty() || dhds.isEmpty() || clicked == null || facing == null)
         {
             return Outcome.NONE;
@@ -333,7 +340,7 @@ public final class DhdFirstDetection
         Outcome outcome;
         try
         {
-            outcome = search(world, clicked, holder, facing, enabledOnly, existing, rings.values(), dhds.values(), budget, requiredFrame);
+            outcome = search(world, clicked, holder, facing, enabledOnly, existing, rings.values(), dhds.values(), budget, requiredFrame, requiredFacing);
         }
         catch (final ReadBudget.Exceeded spent)
         {
@@ -348,7 +355,7 @@ public final class DhdFirstDetection
 
     private static Outcome search(final World world, final Block clicked, final Block holder, final BlockFace facing,
         final boolean enabledOnly, final Stargate existing, final Iterable<RingShape> rings,
-        final Iterable<DhdShape> dhds, final ReadBudget budget, final Set<String> requiredFrame)
+        final Iterable<DhdShape> dhds, final ReadBudget budget, final Set<String> requiredFrame, final BlockFace requiredFacing)
     {
         final DhdMatch dhd = bestDhd(world, holder, facing, dhds, budget);
         if (dhd == null)
@@ -382,7 +389,7 @@ public final class DhdFirstDetection
         }
         final boolean[] cut = new boolean[1];
         final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, radius, existing, budget,
-            requiredFrame, cut);
+            requiredFrame, requiredFacing, cut);
         if (cut[0])
         {
             // A search that was stopped has not seen every ring, so what it found is not the best: refuse rather than bind it.
@@ -632,7 +639,8 @@ public final class DhdFirstDetection
 
     private static List<Placement> placements(final Block clicked, final Block holder, final DhdMatch dhd,
         final int range, final List<RingShape> rings, final List<int[]> candidates, final int radius,
-        final Stargate existing, final ReadBudget budget, final Set<String> requiredFrame, final boolean[] cut)
+        final Stargate existing, final ReadBudget budget, final Set<String> requiredFrame, final BlockFace requiredFacing,
+        final boolean[] cut)
     {
         final World world = clicked.getWorld();
         final Set<String> dhdCells = dhdCells(dhd);
@@ -678,7 +686,8 @@ public final class DhdFirstDetection
                         continue;
                     }
                     final Placement placement = fit(world, holder, range, dhdCells, ring, gate, grid, existing);
-                    if (placement != null && (requiredFrame == null || requiredFrame.equals(placement.frame())))
+                    if (placement != null && (requiredFrame == null || requiredFrame.equals(placement.frame()))
+                        && (requiredFacing == null || requiredFacing == grid.facing()))
                     {
                         found.putIfAbsent(ring.getShapeName() + "|" + placement.frame(), placement);
                     }
