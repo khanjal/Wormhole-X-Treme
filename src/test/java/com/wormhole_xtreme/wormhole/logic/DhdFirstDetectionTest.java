@@ -67,6 +67,8 @@ class DhdFirstDetectionTest
 
     private static final String[] PLAIN = {"Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"};
 
+    private static final String[] FAR = {"Name=Far", "Version=3", "Type=DHD", "RANGE=16", "Layer#1=", "[S:A]"};
+
     private static final String[] SIGN = {"Name=SignDhd", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"};
 
     @TempDir
@@ -83,6 +85,8 @@ class DhdFirstDetectionTest
     void setUp() throws Exception
     {
         PluginTestSupport.install(mock(WormholeXTreme.class));
+        DhdRateLimit.clear();
+        DhdRateLimit.clock = System::currentTimeMillis;
         MaterialGroupRegistry.load(null);
         placed.clear();
         reads.set(0);
@@ -135,6 +139,9 @@ class DhdFirstDetectionTest
     /** Signs' states by coordinate; the proxy hands one back for getState. */
     private final Map<String, org.bukkit.block.BlockState> states = new HashMap<>();
 
+    /** Block data by coordinate, for a button that reads as a floor or wall switch. */
+    private final Map<String, org.bukkit.block.data.BlockData> datas = new HashMap<>();
+
     /**
      * A block that reads its material out of the map. A proxy rather than a mock: a search reads tens of
      * thousands of blocks, and a mock each would fill the heap.
@@ -152,6 +159,7 @@ class DhdFirstDetectionTest
                 case "getType" -> placed.getOrDefault(key(x, y, z),
                     dense && Math.abs(x) < 60 && y > 20 && y < 110 && z > 50 && z < 150 ? Material.OBSIDIAN : Material.AIR);
                 case "getState" -> states.get(key(x, y, z));
+                case "getBlockData" -> datas.get(key(x, y, z));
                 case "getRelative" -> {
                     final BlockFace face = (BlockFace) args[0];
                     yield world.getBlockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
@@ -426,7 +434,7 @@ class DhdFirstDetectionTest
 
         assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
 
-        assertTrue(reads.get() <= DhdFirstDetection.READ_BUDGET + 50, "read " + reads.get() + " blocks");
+        assertTrue(reads.get() > 30_000 && reads.get() < DhdFirstDetection.READ_BUDGET, "a find reads the cheap scan, the full scan and a few matches: " + reads.get());
     }
 
     // ---- the legacy path ------------------------------------------------------------------
@@ -602,9 +610,159 @@ class DhdFirstDetectionTest
         StargateManager.registerStargate(first);
 
         assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "a registered frame is not a new gate");
-        final Stargate again = DhdFirstDetection.redetect(button, BlockFace.NORTH, first).gate();
+        final Stargate again = DhdFirstDetection.redetectGate(first, button, first.getGateFacing()).gate();
         assertNotNull(again, "but the gate that owns it can re-read it");
         assertEquals(first.getGateStructureBlocks().size(), again.getGateStructureBlocks().size());
+    }
+
+    @Test
+    void refreshAndRegenerateFindAGateWhoseButtonFacesAwayFromItsRing() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        // The DHD stands behind the ring as first drawn, with its button facing NORTH: the ring faces SOUTH.
+        final Block button = dhdAt(2, 64, 106);
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(gate);
+        assertEquals(BlockFace.SOUTH, gate.getGateFacing());
+        assertEquals(BlockFace.NORTH, gate.getDhdFacing());
+        StargateManager.registerStargate(gate);
+
+        // What GateRefresh and GateRederivation hand over is the gate's own (ring) facing.
+        final Stargate again = DhdFirstDetection.redetectGate(gate, button, gate.getGateFacing()).gate();
+
+        assertNotNull(again, "the button's own facing is used, not the ring's");
+        assertEquals(BlockFace.SOUTH, again.getGateFacing());
+        assertEquals(BlockFace.NORTH, again.getDhdFacing());
+    }
+
+    @Test
+    void redetectingNeverMovesAGateOntoAnotherRingNorRepairsADamagedFrame() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        StargateManager.registerStargate(gate);
+        buildRing(20, 64, 100);                       // another complete, unregistered ring, in range
+        placed.remove(key(0, 64, 100));               // and the gate's own frame loses a block
+
+        assertNull(DhdFirstDetection.redetectGate(gate, button, BlockFace.NORTH).gate(),
+            "a damaged frame finds nothing; it is not rebound to the other ring");
+    }
+
+    @Test
+    void aDhdOnAnotherGatesFrameIsRefused() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Stargate b = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate();
+        StargateManager.registerStargate(b);
+        buildRing(10, 64, 100);
+        // A button on B's own frame block (2, 64, 100), looking at the free ring next to it.
+        placed.put(key(2, 64, 100), Material.OBSIDIAN);
+
+        assertNull(DhdFirstDetection.detect(blockAt(2, 64, 99), BlockFace.NORTH, false).gate(),
+            "its holder belongs to B, so it cannot be a DHD for A");
+    }
+
+    @Test
+    void aFloorButtonHangsOnTheBlockBelowIt() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 64, 94), Material.STONE);
+        placed.put(key(2, 65, 94), Material.STONE_BUTTON);
+        final org.bukkit.block.data.type.Switch data = mock(org.bukkit.block.data.type.Switch.class);
+        when(data.getFacing()).thenReturn(BlockFace.NORTH);
+        when(data.getAttachedFace()).thenReturn(org.bukkit.block.data.FaceAttachable.AttachedFace.FLOOR);
+        datas.put(key(2, 65, 94), data);
+
+        final Stargate gate = DhdFirstDetection.detect(blockAt(2, 65, 94), BlockFace.NORTH, false).gate();
+
+        assertNotNull(gate, "the holder is below the button, not behind it");
+        assertEquals(64, gate.getDhds().get(0).holder().getY());
+    }
+
+    @Test
+    void aMissIsRememberedPerFacing()
+    {
+        load0();
+        DhdNegativeCache.remember(world, 2, 64, 94, BlockFace.NORTH);
+        assertTrue(DhdNegativeCache.missed(world, 2, 64, 94, BlockFace.NORTH));
+        assertFalse(DhdNegativeCache.missed(world, 2, 64, 94, BlockFace.EAST), "another facing is another search");
+    }
+
+    private void load0()
+    {
+        DhdNegativeCache.clear();
+    }
+
+    @Test
+    void aPlayerSearchesOnceInAWhile() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final java.util.UUID player = java.util.UUID.randomUUID();
+        final long[] now = {1_000L};
+        DhdRateLimit.clock = () -> now[0];
+        final Block button = dhdAt(2, 64, 94);
+
+        assertNotNull(DhdFirstDetection.detect(player, button, BlockFace.NORTH).gate());
+        assertNull(DhdFirstDetection.detect(player, button, BlockFace.NORTH).gate(), "a second search in the same moment is refused");
+        assertNotNull(DhdFirstDetection.detect(java.util.UUID.randomUUID(), button, BlockFace.NORTH).gate(), "another player is not held up");
+        now[0] += DhdRateLimit.INTERVAL_MS;
+        assertNotNull(DhdFirstDetection.detect(player, button, BlockFace.NORTH).gate(), "and the first may search again later");
+    }
+
+    @Test
+    void aRingBoxIsOnlyTriedWhenEveryChunkItOverlapsIsLoaded()
+    {
+        final java.util.function.IntPredicate before = chunkLoaded;
+        chunkLoaded = cx -> cx != 1;
+        try
+        {
+            // x from -4 to 36 spans chunks -1 to 2: both end chunks are loaded, the middle one is not.
+            assertFalse(DhdFirstDetection.chunksLoadedForTest(world, new int[] {16, 64, 0}, 20));
+            assertTrue(DhdFirstDetection.chunksLoadedForTest(world, new int[] {2, 64, 0}, 4));
+        }
+        finally
+        {
+            chunkLoaded = before;
+        }
+    }
+
+    @Test
+    void theCeilingRangeCostsNoMoreThanTheReadBudgetInADenseWorld() throws Exception
+    {
+        assertEquals(16, DhdRange.MAX);
+        load(RING, FAR);
+        dense = true;
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+
+        assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
+
+        assertTrue(reads.get() <= DhdFirstDetection.READ_BUDGET + 50, "read " + reads.get() + " blocks at range 16");
+        assertTrue(reads.get() > 10_000, "the scan really ran: " + reads.get());
+    }
+
+    @Test
+    void aGateNamedLikeALegacyShapeIsNotVersionThree() throws Exception
+    {
+        load(RING, PLAIN);
+        final Stargate3DShape legacy = new Stargate3DShape(RING);
+        StargateShapeRegistry.getStargateShapes().put("Ring5", legacy);
+        try
+        {
+            final Stargate g = new Stargate();
+            g.setGateShapeName("Ring5");
+            assertFalse(DhdFirstDetection.isVersion3(g), "a name a legacy shape holds is that shape's, not the ring's");
+        }
+        finally
+        {
+            StargateShapeRegistry.getStargateShapes().remove("Ring5");
+        }
     }
 
     @Test
@@ -620,12 +778,4 @@ class DhdFirstDetectionTest
         assertFalse(DhdFirstDetection.isVersion3(null));
     }
 
-    @Test
-    void theChosenScanNeverExceedsItsBudgetEvenAtTheCeiling()
-    {
-        assertEquals(16, DhdRange.MAX);
-        assertTrue(Math.pow((2 * DhdRange.MAX) + 1, 3) < DhdFirstDetection.SCAN_BUDGET,
-            "the ceiling's own cube fits one scan, so the ceiling is searchable");
-        assertTrue(2 * Math.pow((2 * DhdRange.MAX) + 1, 3) < DhdFirstDetection.READ_BUDGET + 20_000);
-    }
 }

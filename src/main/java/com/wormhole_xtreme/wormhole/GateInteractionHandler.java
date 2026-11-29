@@ -291,14 +291,14 @@ public final class GateInteractionHandler
                 ? StargateHelper.checkStargate(clickedBlock, facing, shape) : null;
         }
         WormholeXTreme.getThisPlugin().prettyLog(Level.FINEST, "Attempting to find any gate shapes!");
-        final Stargate legacy = StargateHelper.checkNewStargate(clickedBlock, facing);
-        return legacy != null ? legacy : detectVersion3(player, clickedBlock, facing);
+        return StargateHelper.checkNewStargate(clickedBlock, facing);
     }
 
     /**
-     * A version 3 gate at this click, for a player who may build. Only a builder pays for the search
-     * (the same permission a new gate needs anyway), once and with the click's own facing; an
-     * ambiguity is told to the player.
+     * A version 3 gate at this click, for a player who has asked to complete one. The explicit trigger is a
+     * pending {@code /wormhole gate complete}, which the caller has just found (an ordinary button press never
+     * reaches here); it is the one place to relax it. Once, with the click's own facing, rate limited per player,
+     * for a player who may build; an ambiguity is told to the player.
      */
     private static Stargate detectVersion3(final Player player, final Block clickedBlock, final BlockFace facing)
     {
@@ -306,7 +306,7 @@ public final class GateInteractionHandler
         {
             return null;
         }
-        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(clickedBlock, facing, true);
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(player.getUniqueId(), clickedBlock, facing);
         if (outcome.ambiguity() != null)
         {
             player.sendMessage(ChatText.error(outcome.ambiguity()));

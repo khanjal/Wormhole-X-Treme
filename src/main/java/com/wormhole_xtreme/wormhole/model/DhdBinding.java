@@ -34,7 +34,7 @@ public record DhdBinding(String type, Block holder, Block button, Block sign, Bl
      *            the clicked block
      * @return the block behind it, or null if its state cannot be read
      */
-    static Block holderOf(final Block button)
+    public static Block holderOf(final Block button)
     {
         try
         {
