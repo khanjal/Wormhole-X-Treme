@@ -36,8 +36,10 @@ public record ShapeHeader(int version, ShapeKind kind, String name)
         int version = 0;
         String type = null;
         String name = null;
-        for (final String raw : fileLines)
+        for (int n = 0; n < fileLines.length; n++)
         {
+            // A byte order mark must not hide the header (the rules then refuse the file for it).
+            final String raw = (n == 0 && fileLines[n].startsWith("\uFEFF")) ? fileLines[n].substring(1) : fileLines[n];
             final String line = raw.trim();
             if (line.isEmpty() || line.startsWith("#"))
             {

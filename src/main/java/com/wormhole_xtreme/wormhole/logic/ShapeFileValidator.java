@@ -162,10 +162,17 @@ public final class ShapeFileValidator
      */
     private static Result validateV3(final String[] fileLines, final ShapeHeader header)
     {
-        final List<String> problems = new ArrayList<>(ShapeV3Rules.problems(fileLines));
-        if (header.kind() == ShapeKind.RING)
+        final List<String> problems = new ArrayList<>();
+        try
         {
-            problems.addAll(checkMaterialsResolve(fileLines));
+            // Everything a ring or DHD type may not be, text and shape alike, is in the rules, which the
+            // models run too: what is reported here is exactly what stops the load.
+            problems.addAll(ShapeV3Rules.problems(fileLines));
+        }
+        catch (final RuntimeException | StackOverflowError e)
+        {
+            problems.add("could not be checked: " + e);
+            return new Result(false, header.name(), problems);
         }
         if (!problems.isEmpty())
         {
@@ -175,17 +182,14 @@ public final class ShapeFileValidator
         {
             if (header.kind() == ShapeKind.RING)
             {
-                final RingShape ring = new RingShape(fileLines);
-                problems.addAll(checkLayerGaps(ring));
-                problems.addAll(checkOrderSequencing(ring));
-                problems.addAll(checkNameSignPlacement(ring));
+                new RingShape(fileLines);
             }
             else
             {
                 new DhdShape(fileLines);
             }
         }
-        catch (final RuntimeException e)
+        catch (final RuntimeException | StackOverflowError e)
         {
             problems.add(0, "Failed to parse: " + e.getMessage());
             return new Result(false, header.name(), problems);
@@ -279,7 +283,7 @@ public final class ShapeFileValidator
     }
 
     /** No {@code Layer#N=} between 1 and the highest one declared may be missing. */
-    private static List<String> checkLayerGaps(final Stargate3DShape shape)
+    public static List<String> checkLayerGaps(final Stargate3DShape shape)
     {
         final List<String> problems = new ArrayList<>();
         for (int i = 1; i < shape.getShapeLayers().size(); i++)
@@ -376,7 +380,7 @@ public final class ShapeFileValidator
     }
 
     /** {@code :L#} and {@code :W#} orders each have to run 1..N with no gap. */
-    private static List<String> checkOrderSequencing(final Stargate3DShape shape)
+    public static List<String> checkOrderSequencing(final Stargate3DShape shape)
     {
         final List<String> problems = new ArrayList<>();
         final Set<Integer> lightOrders = new TreeSet<>();
@@ -489,7 +493,7 @@ public final class ShapeFileValidator
      * The name sign hangs on the face of its {@code :N} block, one layer further along, so that
      * cell has to be empty -- on a frame, chevron or portal cell the sign lands inside the gate.
      */
-    private static List<String> checkNameSignPlacement(final Stargate3DShape shape)
+    public static List<String> checkNameSignPlacement(final Stargate3DShape shape)
     {
         final List<String> problems = new ArrayList<>();
         final List<StargateShapeLayer> layers = shape.getShapeLayers();
