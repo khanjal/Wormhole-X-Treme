@@ -778,4 +778,77 @@ class DhdFirstDetectionTest
         assertFalse(DhdFirstDetection.isVersion3(null));
     }
 
+
+    @Test
+    void aCompletedGateWithFittingsCanStillBeRefreshedAndRegenerated() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(gate);
+        // What completion adds to the recorded blocks: a name sign, an iris lever, a redstone fitting.
+        gate.getGateStructureBlocks().add(new org.bukkit.Location(world, 2, 67, 101));
+        gate.getGateStructureBlocks().add(new org.bukkit.Location(world, 5, 65, 100));
+        gate.getGateStructureBlocks().add(new org.bukkit.Location(world, 3, 63, 99));
+        StargateManager.registerStargate(gate);
+
+        final Stargate again = DhdFirstDetection.redetectGate(gate, button, gate.getGateFacing()).gate();
+
+        assertNotNull(again, "the ring's frame is within the recorded blocks, which are more than the frame");
+        assertEquals(16, again.getGateStructureBlocks().size());
+    }
+
+    @Test
+    void aRematchStartsFromTheGatesOwnDialLeverWhicheverBlockWasClicked() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        StargateManager.registerStargate(gate);
+        placed.put(key(2, 63, 94), Material.STONE);
+
+        // The iris lever, one cell down: it must not be taken for the DHD.
+        final Stargate again = DhdFirstDetection.redetectGate(gate, blockAt(2, 63, 93), BlockFace.NORTH).gate();
+
+        assertNotNull(again);
+        assertEquals(64, again.getGateDialLeverBlock().getY(), "the dial lever is the gate's own, not the clicked block");
+        assertEquals(93, again.getGateDialLeverBlock().getZ());
+    }
+
+    @Test
+    void aSearchThatWasCutShortRefusesInsteadOfBindingWhatItHadFound() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final int before = DhdFirstDetection.maxAttempts;
+        DhdFirstDetection.maxAttempts = 1;
+        try
+        {
+            final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(button, BlockFace.NORTH, false);
+            assertNull(outcome.gate());
+            assertNotNull(outcome.ambiguity());
+            assertTrue(outcome.ambiguity().contains("Too many places"), outcome.ambiguity());
+        }
+        finally
+        {
+            DhdFirstDetection.maxAttempts = before;
+        }
+    }
+
+    @Test
+    void aRematchOfAGateInAnUnloadedChunkReadsNothing() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        chunkLoaded = cx -> false;
+        reads.set(0);
+
+        assertNull(DhdFirstDetection.redetectGate(gate, button, BlockFace.NORTH).gate());
+        assertEquals(0, reads.get());
+    }
 }

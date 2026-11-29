@@ -83,7 +83,7 @@ Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the D
 
 ### Internals
 
-- **Version 3 rings are detected from their DHD.** With a `Version=3` ring in `shapes/gate/` and a DHD type in `shapes/dhd/`, a player who may build, clicking a button, finds the ring within 12 blocks (at most 16) and binds both; one click reads at most 100,000 blocks and never loads a chunk. Nothing ships in that format yet, and a gate a version 2 shape matches is found as before.
+- **Version 3 rings are detected from their DHD.** With a `Version=3` ring in `shapes/gate/` and a DHD type in `shapes/dhd/`, a player who has just asked to complete a gate and then presses a button finds the ring within 12 blocks (at most 16) and binds both; one press reads at most 70,000 blocks, never loads a chunk, and an ordinary button press never searches. Nothing ships in that format yet, and a gate a version 2 shape matches is found as before.
 
 - **A gate knows its DHD type.** Each gate now lists its DHD (button, dial sign, iris lever) with a type, `Plain` or `Sign`, worked out from the saved gate and written to the gate file as an optional `DhdType`. Nothing a player sees changes, and a 1.14 build still reads the file.
 

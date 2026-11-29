@@ -302,7 +302,8 @@ public final class GateInteractionHandler
      */
     private static Stargate detectVersion3(final Player player, final Block clickedBlock, final BlockFace facing)
     {
-        if (!WXPermissions.checkWXPermissions(player, PermissionType.BUILD))
+        if (!com.wormhole_xtreme.wormhole.logic.DhdIntent.active(player.getUniqueId())
+            || !WXPermissions.checkWXPermissions(player, PermissionType.BUILD))
         {
             return null;
         }
