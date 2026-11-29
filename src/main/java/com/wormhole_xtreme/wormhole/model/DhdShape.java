@@ -82,6 +82,14 @@ public final class DhdShape
                 redstoneActivated = markerOr(redstoneActivated, i, layer.getLayerRedstoneGateActivatedPosition());
             }
         }
+        final java.util.Map<String, Integer> found = new java.util.LinkedHashMap<>();
+        found.put("A", activation == null ? 0 : 1);
+        found.put("D", dialSign == null ? 0 : 1);
+        found.put("IA", irisLever == null ? 0 : 1);
+        found.put("RD", redstoneDial == null ? 0 : 1);
+        found.put("RS", redstoneSign == null ? 0 : 1);
+        found.put("RA", redstoneActivated == null ? 0 : 1);
+        ShapeV3Rules.requireMatches(fileLines, (int) layers.stream().filter(l -> l != null).count(), found);
     }
 
     private static Marker markerOr(final Marker found, final int layer, final int[] position)
@@ -114,7 +122,7 @@ public final class DhdShape
         int i = 0;
         while (i < fileLines.length)
         {
-            final Matcher header = LAYER_HEADER.matcher(fileLines[i].trim());
+            final Matcher header = LAYER_HEADER.matcher(fileLines[i]);
             i++;
             if (!header.matches())
             {
@@ -135,6 +143,10 @@ public final class DhdShape
                 width = cellsIn(rows.get(0));
             }
             final int layer = Integer.parseInt(header.group(1));
+            if (layer < 1 || layer > ShapeV3Rules.MAX_LAYER)
+            {
+                throw new IllegalArgumentException("Layer#" + layer + "= is out of range");
+            }
             while (layers.size() <= layer)
             {
                 layers.add(null);

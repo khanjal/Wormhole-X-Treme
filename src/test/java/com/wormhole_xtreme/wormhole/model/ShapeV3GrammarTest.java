@@ -341,7 +341,7 @@ class ShapeV3GrammarTest
     void aDhdTypeMayUseSeveralLayersAndSkipNumbers()
     {
         final DhdShape tall = new DhdShape(new String[] {"Name=Deep", "Version=3", "Type=DHD",
-            "Layer#1=", "[S]", "[S]", "Layer#3=", "[S:A]", "[S:D]"});
+            "Layer#1=", "[S]", "[S]", "", "Layer#3=", "[S:A]", "[S:D]"});
 
         assertEquals(3, tall.getActivation().layer());
         assertEquals(3, tall.getDialSign().orElseThrow().layer());
@@ -606,8 +606,8 @@ class ShapeV3GrammarTest
     void aRingIsRegisteredUnderTheNameItSaysItHas() throws IOException
     {
         final File rings = new File(tempDir, "gate");
-        // The legacy reader takes the last Name= and does not read "Name = X" at all.
-        write(rings, "A.shape", "Name=First", "Name=Second", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
+        // The legacy reader keeps a trailing space and does not read "Name = X" at all.
+        write(rings, "A.shape", "Name=First ", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
         write(rings, "B.shape", "Name = Spaced ", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
 
         V3ShapeRegistry.load(rings, new File(tempDir, "dhd"));
@@ -702,5 +702,140 @@ class ShapeV3GrammarTest
 
         assertEquals(1, before.size(), "a map a reader holds is never half-refilled");
         assertTrue(V3ShapeRegistry.getDhds().isEmpty());
+    }
+
+    // ---- second review ----------------------------------------------------------------------
+
+    @Test
+    void theLineAfterALayersLastRowMustBeBlankBecauseTheReaderSkipsIt()
+    {
+        final String[] adjacent = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "Layer#2=", "[I:DHD]"};
+        assertTrue(mentions(ShapeV3Rules.problems(adjacent), "line 6", "must be blank"), ShapeV3Rules.problems(adjacent).toString());
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(adjacent));
+
+        final String[] setting = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "WOOSH_TICKS=3"};
+        assertTrue(mentions(ShapeV3Rules.problems(setting), "must be blank"));
+
+        final String[] spaced = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "", "Layer#2=", "[I:DHD]"};
+        assertEquals(List.of(), ShapeV3Rules.problems(spaced));
+        assertTrue(new RingShape(spaced).hasDhdSpot(), "with the blank line layer 2 is read");
+    }
+
+    @Test
+    void anIndentedLayerHeaderIsRefusedNotHalfObeyed()
+    {
+        final String[] huge = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S:A]", "", " Layer#2000000000="};
+        assertTrue(mentions(ShapeV3Rules.problems(huge), "first column"));
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(huge));
+
+        final String[] replaced = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S:A]", "", " Layer#1="};
+        assertFalse(ShapeV3Rules.problems(replaced).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(replaced));
+    }
+
+    @Test
+    void aMarkerIsReadExactlyAsTheLayerParserReadsIt()
+    {
+        for (final String cell : new String[] {"[S: A]", "[S:A#1]", "[S:A ]", "[S:Z]"})
+        {
+            final List<String> p = ShapeV3Rules.problems(
+                new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#1=", cell});
+            assertTrue(mentions(p, "unknown marker"), cell + " " + p);
+        }
+        final List<String> spot = ShapeV3Rules.problems(with(ring(), "[I][I:DHD][I]", "[I][I:DHD#2][I]"));
+        assertTrue(mentions(spot, "unknown marker", "DHD#2"), spot.toString());
+        assertEquals(List.of(), ShapeV3Rules.problems(with(ring(), "[S][P][S]", "[S][p][S:l#3]")), "case and wave numbers are fine");
+    }
+
+    @Test
+    void aSecondGateShapeOrNameLineIsARuleMessageNotAnIndexError()
+    {
+        final String[] gate = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "", "GateShape="};
+        assertTrue(mentions(ShapeV3Rules.problems(gate), "more than one GateShape="));
+
+        final String[] name = {"Name=R", "Name=", "Version=3", "GateShape=", "Layer#1=", "[S:EP]"};
+        assertTrue(mentions(ShapeV3Rules.problems(name), "more than one Name="));
+        final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new RingShape(name));
+        assertFalse(e.getMessage().contains("Index"), e.getMessage());
+
+        final String[] sneaky = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "", "X_Name="};
+        assertTrue(mentions(ShapeV3Rules.problems(sneaky), "contains Name="));
+    }
+
+    @Test
+    void rulesAndReadersAgreeOnManyMutatedFiles()
+    {
+        // Whatever is done to a clean file, the rules either name a problem, or the model loads and
+        // matches what the rules counted. It must never load with a hole, and never throw anything
+        // but IllegalArgumentException for a file the rules passed.
+        final String[] pool = {"Layer#2=", "GateShape=", "Name=X", "[S: A]", "[I:DHD]", " Layer#1=", "# c", "RANGE=3",
+            "", "", "[S:A]", "[S:EP]", "Layer#9=", "WOOSH_TICKS=2"};
+        final java.util.Random random = new java.util.Random(46);
+        for (int n = 0; n < 3000; n++)
+        {
+            final boolean ring = n % 2 == 0;
+            final List<String> lines = new ArrayList<>(List.of(ring ? ring() : dhd()));
+            for (int m = 1 + random.nextInt(3); m > 0; m--)
+            {
+                mutate(lines, random, pool);
+            }
+            final String[] file = lines.toArray(new String[0]);
+            final List<String> problems = ShapeV3Rules.problems(file);
+            RuntimeException thrown = null;
+            final boolean kindMatches = ShapeHeader.read(file).kind() == (ring ? ShapeKind.RING : ShapeKind.DHD);
+            try
+            {
+                if (kindMatches)
+                {
+                    assertNotNull(ring ? new RingShape(file) : new DhdShape(file));
+                }
+            }
+            catch (final RuntimeException e)
+            {
+                thrown = e;
+            }
+            if (kindMatches && problems.isEmpty())
+            {
+                assertEquals(null, thrown, "the rules passed but the model threw " + thrown + " for " + lines);
+            }
+            else if (kindMatches)
+            {
+                assertTrue(thrown instanceof IllegalArgumentException, "the rules refused but the model gave " + thrown + " for " + lines);
+            }
+        }
+    }
+
+    private static void mutate(final List<String> lines, final java.util.Random random, final String[] pool)
+    {
+        final int at = lines.isEmpty() ? 0 : random.nextInt(lines.size());
+        switch (random.nextInt(6))
+        {
+            case 0 -> { if (!lines.isEmpty()) { lines.remove(at); } }
+            case 1 -> { if (!lines.isEmpty()) { lines.add(at, lines.get(at)); } }
+            case 2 -> { if (!lines.isEmpty()) { lines.set(at, " " + lines.get(at)); } }
+            case 3 -> lines.add(at, "");
+            case 4 -> lines.add(at, pool[random.nextInt(pool.length)]);
+            default -> { if (lines.size() > 1) { java.util.Collections.swap(lines, at, random.nextInt(lines.size())); } }
+        }
+    }
+
+    @Test
+    void oneSnapshotHoldsBothMapsSoTheyCannotComeFromDifferentLoads() throws IOException
+    {
+        final File dhds = new File(tempDir, "dhd");
+        final File rings = new File(tempDir, "gate");
+        write(dhds, "Sign.shape", dhd());
+        write(rings, "Ring.shape", ring());
+        V3ShapeRegistry.load(rings, dhds);
+        final V3ShapeRegistry.Snapshot before = V3ShapeRegistry.snapshot();
+        assertEquals(1, before.rings().size());
+        assertEquals(1, before.dhds().size());
+
+        assertTrue(new File(dhds, "Sign.shape").delete());
+        V3ShapeRegistry.load(rings, dhds);
+
+        assertEquals(1, before.dhds().size(), "a snapshot handed out is never changed");
+        assertTrue(V3ShapeRegistry.snapshot().dhds().isEmpty());
+        assertEquals(1, V3ShapeRegistry.snapshot().rings().size());
     }
 }

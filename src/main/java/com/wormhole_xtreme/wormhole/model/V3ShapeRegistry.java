@@ -30,29 +30,43 @@ public final class V3ShapeRegistry
 {
     private static final String SHAPE_SUFFIX = ".shape";
 
-    /** Whole maps, swapped in one assignment, so a reader never sees a half-loaded registry. */
-    private static volatile Map<String, RingShape> rings = Map.of();
-    private static volatile Map<String, DhdShape> dhds = Map.of();
+    /**
+     * Everything loaded, as one immutable object.
+     *
+     * @param rings
+     *            rings by name
+     * @param dhds
+     *            DHD types by name
+     */
+    public record Snapshot(Map<String, RingShape> rings, Map<String, DhdShape> dhds) {}
+
+    /** Swapped in one assignment, so a reader never sees rings from one load and DHD types from another. */
+    private static volatile Snapshot current = new Snapshot(Map.of(), Map.of());
+
+    /** @return everything loaded, as one consistent pair */
+    public static Snapshot snapshot()
+    {
+        return current;
+    }
 
     private V3ShapeRegistry() {}
 
     /** @return the loaded rings by name; read-only */
     public static Map<String, RingShape> getRings()
     {
-        return rings;
+        return current.rings();
     }
 
     /** @return the loaded DHD types by name; read-only */
     public static Map<String, DhdShape> getDhds()
     {
-        return dhds;
+        return current.dhds();
     }
 
     /** Forgets everything loaded. */
     public static void clear()
     {
-        rings = Map.of();
-        dhds = Map.of();
+        current = new Snapshot(Map.of(), Map.of());
     }
 
     /** Reloads from the server's own {@code shapes/gate/} and {@code shapes/dhd/}. */
@@ -81,8 +95,7 @@ public final class V3ShapeRegistry
         {
             loadDhd(file, newDhds);
         }
-        rings = Collections.unmodifiableMap(newRings);
-        dhds = Collections.unmodifiableMap(newDhds);
+        current = new Snapshot(Collections.unmodifiableMap(newRings), Collections.unmodifiableMap(newDhds));
     }
 
     private static File[] shapeFilesIn(final File directory)
@@ -112,7 +125,7 @@ public final class V3ShapeRegistry
                 warn(file, "is a DHD type; it belongs in shapes/dhd, skipping it");
             }
         }
-        catch (final IOException | RuntimeException e)
+        catch (final IOException | RuntimeException | StackOverflowError e)
         {
             WormholeXTreme.getThisPlugin().prettyLog(Level.SEVERE, "Unable to load ring " + file.getName() + ", skipping it", e);
         }
@@ -133,7 +146,7 @@ public final class V3ShapeRegistry
                 warn(file, "is not a Version=3 DHD type, skipping it");
             }
         }
-        catch (final IOException | RuntimeException e)
+        catch (final IOException | RuntimeException | StackOverflowError e)
         {
             WormholeXTreme.getThisPlugin().prettyLog(Level.SEVERE, "Unable to load DHD type " + file.getName() + ", skipping it", e);
         }

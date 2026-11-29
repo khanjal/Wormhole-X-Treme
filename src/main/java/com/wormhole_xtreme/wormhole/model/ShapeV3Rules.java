@@ -70,6 +70,60 @@ public final class ShapeV3Rules
     }
 
     /**
+     * What a clean file says it holds, as the rules counted it: the number of layers and how many
+     * cells carry each marker. The models compare what they loaded with this, so a reader that
+     * drifts from the rules becomes a rule-style error instead of a shape with a hole in it.
+     *
+     * @param layers
+     *            how many {@code Layer#N=} blocks
+     * @param markers
+     *            cells per marker, upper-cased, wave numbers dropped
+     */
+    record Expected(int layers, Map<String, Integer> markers)
+    {
+        int count(final String marker)
+        {
+            return markers.getOrDefault(marker, 0);
+        }
+    }
+
+    /** @return what the rules counted in a file (call on a file that passed them) */
+    static Expected expected(final String[] fileLines)
+    {
+        final Scan scan = scan(fileLines, new ArrayList<>());
+        return new Expected(scan.layerRows.size(), scan.counts);
+    }
+
+    /**
+     * Turns a mismatch between a loaded shape and {@link #expected} into the exception a rule would give.
+     *
+     * @param loaded
+     *            what the model found, marker by upper-cased name
+     * @param layers
+     *            how many layers the model holds
+     */
+    static void requireMatches(final String[] fileLines, final int layers, final Map<String, Integer> loaded)
+    {
+        final Expected expected = expected(fileLines);
+        final List<String> off = new ArrayList<>();
+        if (expected.layers() != layers)
+        {
+            off.add("the file has " + expected.layers() + " layers, the reader found " + layers);
+        }
+        for (final Map.Entry<String, Integer> e : loaded.entrySet())
+        {
+            if (expected.count(e.getKey()) != e.getValue())
+            {
+                off.add(e.getKey() + ": the file has " + expected.count(e.getKey()) + ", the reader found " + e.getValue());
+            }
+        }
+        if (!off.isEmpty())
+        {
+            throw new IllegalArgumentException("the shape read does not match its file (" + String.join("; ", off) + ")");
+        }
+    }
+
+    /**
      * Returns the lines if they break no rule for this kind, so a constructor can take them in one go.
      *
      * @param kind
@@ -102,6 +156,7 @@ public final class ShapeV3Rules
             problems.add("no Name= line");
         }
         checkKeyCase(fileLines, problems);
+        checkNameLines(fileLines, problems);
         final Scan scan = scan(fileLines, problems);
         if (scan.layerRows.isEmpty())
         {
@@ -166,10 +221,18 @@ public final class ShapeV3Rules
             {
                 problems.add(at + ": a row of cells must start in the first column");
             }
+            else if (line.startsWith("Layer") && !raw.startsWith("Layer"))
+            {
+                problems.add(at + ": a Layer#N= header must start in the first column");
+            }
             else if (raw.startsWith("Layer"))
             {
                 if (open)
                 {
+                    if (row > 0)
+                    {
+                        problems.add(at + ": " + LINE_AFTER_ROWS);
+                    }
                     firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
                 }
                 final Matcher header = LAYER_HEADER.matcher(line);
@@ -194,6 +257,10 @@ public final class ShapeV3Rules
                 }
                 else
                 {
+                    if (!line.isEmpty() && row > 0)
+                    {
+                        problems.add(at + ": " + LINE_AFTER_ROWS);
+                    }
                     firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
                     open = false;
                 }
@@ -205,6 +272,10 @@ public final class ShapeV3Rules
         }
         return scan;
     }
+
+    /** The legacy layer reader steps over the line that ends a layer, so that line has to say nothing. */
+    private static final String LINE_AFTER_ROWS =
+        "the line after a layer's last row must be blank (the reader skips it, and what it says is lost)";
 
     private static void checkLayerNumber(final String digits, final Set<Integer> numbers, final String at,
         final List<String> problems)
@@ -255,6 +326,31 @@ public final class ShapeV3Rules
         }
     }
 
+    /** One {@code Name=} line, and no other line that merely contains the text (the legacy reader would take it). */
+    private static void checkNameLines(final String[] fileLines, final List<String> problems)
+    {
+        int names = 0;
+        for (final String raw : fileLines)
+        {
+            if (raw.startsWith("#") || raw.startsWith("["))
+            {
+                continue;
+            }
+            if (Stargate3DShape.normaliseSetting(raw).startsWith("Name="))
+            {
+                names++;
+            }
+            else if (raw.contains("Name="))
+            {
+                problems.add("\"" + raw.trim() + "\" contains Name= but is not the Name= line");
+            }
+        }
+        if (names > 1)
+        {
+            problems.add("more than one Name= line (found " + names + ")");
+        }
+    }
+
     /** A ring's grid is measured from a line that reads exactly {@code GateShape=}, ahead of the layers. */
     private static void checkGateShapeLine(final String[] fileLines, final List<String> problems)
     {
@@ -262,9 +358,16 @@ public final class ShapeV3Rules
         int firstLayer = -1;
         for (int i = 0; i < fileLines.length; i++)
         {
-            if (gateShape < 0 && fileLines[i].equals("GateShape="))
+            if (fileLines[i].equals("GateShape="))
             {
-                gateShape = i;
+                if (gateShape >= 0)
+                {
+                    problems.add("more than one GateShape= line");
+                }
+                else
+                {
+                    gateShape = i;
+                }
             }
             if (firstLayer < 0 && fileLines[i].startsWith("Layer"))
             {
@@ -305,7 +408,7 @@ public final class ShapeV3Rules
         while (cells.find())
         {
             count++;
-            final List<String> markers = markersOf(cells.group(1));
+            final List<String> markers = markersOf(cells.group(1), where + ", cell " + count, problems);
             for (final String marker : markers)
             {
                 scan.counts.merge(marker, 1, Integer::sum);
@@ -320,16 +423,33 @@ public final class ShapeV3Rules
         return count;
     }
 
-    /** A cell's markers, upper-cased, with a wave number ({@code L#2}) dropped. */
-    private static List<String> markersOf(final String cell)
+    /** The markers a cell may carry; anything else is refused in version 3 rather than silently ignored. */
+    private static final Set<String> KNOWN_MARKERS = Set.of("S", "I", "P", "C", "N", "EP", "EM", "A", "D", "IA",
+        "RA", "RD", "RS", "DHD");
+
+    /** {@code L} and {@code W} take an optional wave number, and only they do. */
+    private static final Pattern WAVE = Pattern.compile("[LlWw](#\\d{1,4})?");
+
+    /**
+     * A cell's markers, upper-cased, read the way {@link StargateShapeLayer} reads them: split on
+     * {@code :} and compared exactly, with no trimming. A token it would not recognise is reported.
+     */
+    private static List<String> markersOf(final String cell, final String where, final List<String> problems)
     {
         final List<String> markers = new ArrayList<>();
         for (final String mod : cell.split(":"))
         {
-            final String base = mod.split("#")[0].trim().toUpperCase(Locale.ROOT);
-            if (!base.isEmpty())
+            if (WAVE.matcher(mod).matches())
             {
-                markers.add(base);
+                markers.add(mod.substring(0, 1).toUpperCase(Locale.ROOT));
+            }
+            else if (KNOWN_MARKERS.contains(mod.toUpperCase(Locale.ROOT)))
+            {
+                markers.add(mod.toUpperCase(Locale.ROOT));
+            }
+            else
+            {
+                problems.add(where + ": unknown marker \"" + mod + "\"");
             }
         }
         return markers;
@@ -359,6 +479,17 @@ public final class ShapeV3Rules
             {
                 problems.add(display(marker) + " belongs to a DHD type, not a ring (found " + scan.count(marker)
                     + "); a ring file describes the ring only");
+            }
+        }
+        if (scan.count("EP") == 0)
+        {
+            problems.add("a ring needs one :EP, where players arrive");
+        }
+        for (final String once : List.of("EP", "EM", "N"))
+        {
+            if (scan.count(once) > 1)
+            {
+                problems.add("more than one :" + once + " (found " + scan.count(once) + "); a ring has at most one");
             }
         }
         if (scan.count("DHD") > 1)
