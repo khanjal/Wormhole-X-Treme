@@ -82,14 +82,7 @@ public final class DhdShape
                 redstoneActivated = markerOr(redstoneActivated, i, layer.getLayerRedstoneGateActivatedPosition());
             }
         }
-        final java.util.Map<String, Integer> found = new java.util.LinkedHashMap<>();
-        found.put("A", activation == null ? 0 : 1);
-        found.put("D", dialSign == null ? 0 : 1);
-        found.put("IA", irisLever == null ? 0 : 1);
-        found.put("RD", redstoneDial == null ? 0 : 1);
-        found.put("RS", redstoneSign == null ? 0 : 1);
-        found.put("RA", redstoneActivated == null ? 0 : 1);
-        ShapeV3Rules.requireMatches(fileLines, (int) layers.stream().filter(l -> l != null).count(), found);
+        ShapeV3Rules.requireModel(fileLines, layers);
     }
 
     private static Marker markerOr(final Marker found, final int layer, final int[] position)
@@ -176,6 +169,12 @@ public final class DhdShape
     public int getRange()
     {
         return range;
+    }
+
+    /** @return the layers as loaded, for the model check */
+    List<StargateShapeLayer> getLayersForCheck()
+    {
+        return layers;
     }
 
     /** @return the layers by number, with a null where a number is not used; read-only */
