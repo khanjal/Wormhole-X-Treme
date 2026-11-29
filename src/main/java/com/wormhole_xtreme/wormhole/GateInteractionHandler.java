@@ -32,6 +32,7 @@ import com.wormhole_xtreme.wormhole.model.StargateShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.preview.GatePreviews;
 import com.wormhole_xtreme.wormhole.permissions.StargateRestrictions;
+import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
 import com.wormhole_xtreme.wormhole.permissions.ShapePermissions;
 import com.wormhole_xtreme.wormhole.permissions.WXPermissions;
 import com.wormhole_xtreme.wormhole.permissions.WXPermissions.PermissionType;
@@ -303,23 +304,42 @@ public final class GateInteractionHandler
      */
     private static Stargate detectVersion3(final Player player, final Block clickedBlock, final BlockFace facing)
     {
-        if (!com.wormhole_xtreme.wormhole.logic.DhdIntent.active(player.getUniqueId())
-            || !WXPermissions.checkWXPermissions(player, PermissionType.BUILD))
+        return tryVersion3(player, clickedBlock, facing).gate();
+    }
+
+    /** What a version 3 attempt came to, and whether the player was already told why it failed. */
+    private record Version3(Stargate gate, boolean told) {}
+
+    private static Version3 tryVersion3(final Player player, final Block clickedBlock, final BlockFace facing)
+    {
+        if (V3ShapeRegistry.getRings().isEmpty())
         {
-            return null;
+            return new Version3(null, false);
+        }
+        if (!com.wormhole_xtreme.wormhole.logic.DhdIntent.active(player.getUniqueId()))
+        {
+            // A completion is pending (the caller found it) but the request that lets a press search has lapsed.
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.design.complete-lapsed")));
+            return new Version3(null, true);
+        }
+        if (!WXPermissions.checkWXPermissions(player, PermissionType.BUILD))
+        {
+            player.sendMessage(ChatText.noPermission(player));
+            return new Version3(null, true);
         }
         final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(player.getUniqueId(), clickedBlock, facing);
         if (outcome.ambiguity() != null)
         {
             player.sendMessage(ChatText.error(outcome.ambiguity()));
+            return new Version3(null, true);
         }
         final Stargate gate = outcome.gate();
         if (gate != null && !ShapePermissions.mayBuildDhd(player, gate.getDhdType()))
         {
             player.sendMessage(ChatText.noPermission(player));
-            return null;
+            return new Version3(null, true);
         }
-        return gate;
+        return new Version3(gate, false);
     }
 
     /**
@@ -377,9 +397,16 @@ public final class GateInteractionHandler
         try
         {
             Stargate found = detectAnyFacing(clickedBlock, resolveClickDirection(clickedBlock, direction));
+            boolean told = false;
             if (found == null && resolveClickDirection(clickedBlock, direction) != null)
             {
-                found = detectVersion3(player, clickedBlock, resolveClickDirection(clickedBlock, direction));
+                final Version3 v3 = tryVersion3(player, clickedBlock, resolveClickDirection(clickedBlock, direction));
+                found = v3.gate();
+                told = v3.told();
+            }
+            if (found == null && told)
+            {
+                return true;
             }
             if (found == null)
             {

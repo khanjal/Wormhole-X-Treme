@@ -846,13 +846,13 @@ class DhdFirstDetectionTest
         buildRing(0, 64, 100);
         final Block button = dhdAt(2, 64, 94);
         final int before = DhdFirstDetection.maxAttempts;
-        DhdFirstDetection.maxAttempts = 1;
+        DhdFirstDetection.maxAttempts = 0;
         try
         {
             final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(button, BlockFace.NORTH, false);
             assertNull(outcome.gate());
             assertNotNull(outcome.ambiguity());
-            assertTrue(outcome.ambiguity().contains("Too many places"), outcome.ambiguity());
+            assertTrue(outcome.ambiguity().contains("Too many blocks like the ring"), outcome.ambiguity());
         }
         finally
         {
@@ -872,5 +872,27 @@ class DhdFirstDetectionTest
 
         assertNull(DhdFirstDetection.redetectGate(gate, button, BlockFace.NORTH).gate());
         assertEquals(0, reads.get());
+    }
+
+    @Test
+    void aGateStandingOnAFloorOfItsOwnFrameMaterialIsStillFound() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        for (int x = -15; x <= 19; x++)
+        {
+            for (int z = 80; z <= 114; z++)
+            {
+                placed.put(key(x, 63, z), Material.OBSIDIAN);   // 2,450 blocks of frame material under and around it
+                placed.put(key(x, 62, z), Material.OBSIDIAN);
+            }
+        }
+        final Block button = dhdAt(2, 64, 94);
+        reads.set(0);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(button, BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), outcome.ambiguity());
+        assertTrue(reads.get() < DhdFirstDetection.READ_BUDGET, "and inside the read budget: " + reads.get());
     }
 }

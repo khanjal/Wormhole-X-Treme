@@ -75,6 +75,48 @@ public final class ShapeAliases
     }
 
     /**
+     * What an old name means on this server, or why it does not apply.
+     *
+     * @param alias
+     *            the ring and DHD type, or null if the name is not applicable
+     * @param refusal
+     *            why not, or null
+     */
+    public record Resolution(Alias alias, String refusal) {}
+
+    /**
+     * An old name as a caller should use it: the alias only if it applies here. It does not apply when a version 2
+     * shape of that very name is loaded (an edited copy of the old file, which is still that shape), or when the
+     * ring or the DHD type it stands for is not loaded.
+     *
+     * @param name
+     *            a shape name as given
+     * @return the alias, or a refusal saying why; never null
+     */
+    public static Resolution expand(final String name)
+    {
+        final Optional<Alias> found = resolve(name);
+        if (found.isEmpty())
+        {
+            return new Resolution(null, "\"" + name + "\" is not an old paired shape name");
+        }
+        final Alias alias = found.get();
+        if (StargateShapeRegistry.getStargateShapes().keySet().stream().anyMatch(n -> n.equalsIgnoreCase(name.trim())))
+        {
+            return new Resolution(null, "a version 2 shape called " + name.trim() + " is loaded, so the name means that shape");
+        }
+        if (V3ShapeRegistry.getRings().keySet().stream().noneMatch(n -> n.equalsIgnoreCase(alias.ring())))
+        {
+            return new Resolution(null, "no ring called " + alias.ring() + " is loaded, so " + name.trim() + " cannot be built");
+        }
+        if (V3ShapeRegistry.getDhds().keySet().stream().noneMatch(n -> n.equalsIgnoreCase(alias.dhdType())))
+        {
+            return new Resolution(null, "no DHD type called " + alias.dhdType() + " is loaded, so " + name.trim() + " cannot be built");
+        }
+        return new Resolution(alias, null);
+    }
+
+    /**
      * @param name
      *            any shape name
      * @return the ring it names: the ring of an alias, else the name itself

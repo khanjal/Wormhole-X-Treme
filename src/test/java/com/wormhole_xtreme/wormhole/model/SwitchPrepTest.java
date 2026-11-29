@@ -33,10 +33,13 @@ class SwitchPrepTest
     @TempDir
     File dir;
 
+    private WormholeXTreme plugin;
+
     @BeforeEach
     void setUp() throws Exception
     {
-        PluginTestSupport.install(mock(WormholeXTreme.class));
+        plugin = mock(WormholeXTreme.class);
+        PluginTestSupport.install(plugin);
     }
 
     @AfterEach
@@ -244,7 +247,61 @@ class SwitchPrepTest
         assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("FixtureRing.shape"), Set.of()).isEmpty(), "the version 3 file is not a legacy copy");
 
         assertTrue(ShippedShapes.editedLegacyCopies(dir, List.of("Absent.shape"), Set.of()).isEmpty());
+        Files.writeString(new File(dir, "FixtureRing.shape").toPath(), OLD_SHAPE.replace("Gone", "FixtureRing"), StandardCharsets.UTF_8);
         ShippedShapes.noteLegacyCopies(dir, List.of("FixtureRing.shape"));
+        org.mockito.Mockito.verify(plugin).prettyLog(org.mockito.ArgumentMatchers.eq(java.util.logging.Level.INFO),
+            org.mockito.ArgumentMatchers.contains("FixtureRing.shape is an edited copy"));
+    }
+
+    @Test
+    void aShippedOldCopyDoesNotBlockRetiringButAUsersOwnStillDoes() throws Exception
+    {
+        final String shippedOld = "Name=Gone\nVersion=2\n# an earlier shipped version\n";
+        final Set<String> list = Set.of("Gone.shape " + ShippedShapes.hash(OLD_SHAPE), "Gone.shape " + ShippedShapes.hash(shippedOld));
+        Files.writeString(new File(dir, "Gone.shape").toPath(), OLD_SHAPE, StandardCharsets.UTF_8);
+        Files.writeString(new File(dir, "Gone.shape.old").toPath(), shippedOld, StandardCharsets.UTF_8);
+
+        ShippedShapes.retireUntouched(dir, List.of("Gone.shape"), list);
+
+        assertFalse(new File(dir, "Gone.shape").exists(), "the .old was one the plugin wrote, so nothing of the user's is lost");
+        assertEquals(OLD_SHAPE, Files.readString(new File(dir, "Gone.shape.old").toPath(), StandardCharsets.UTF_8));
+    }
+
+    private static void loadOneRingAndOneDhd(final File root, final String ring, final String dhd) throws Exception
+    {
+        final File rings = new File(root, "gate");
+        final File dhds = new File(root, "dhd");
+        assertTrue(rings.mkdirs() && dhds.mkdirs());
+        Files.write(new File(rings, ring + ".shape").toPath(), List.of("Name=" + ring, "Version=3", "GateShape=", "", "Layer#1=",
+            "[S][S][S]", "[S][P][S]", "[S][S:EP][S]", ""));
+        Files.write(new File(dhds, dhd + ".shape").toPath(), List.of("Name=" + dhd, "Version=3", "Type=DHD", "Layer#1=", "[S:A]"));
+        V3ShapeRegistry.load(rings, dhds);
+    }
+
+    @Test
+    void anAliasAppliesOnlyWhereItsRingAndDhdTypeAreLoadedAndNoVersionTwoShapeHasItsName() throws Exception
+    {
+        assertTrue(ShapeAliases.expand("StandardSignDial").refusal().contains("no ring called Standard"));
+        loadOneRingAndOneDhd(new File(dir, "a"), "Standard", "Plain");
+        assertTrue(ShapeAliases.expand("StandardSignDial").refusal().contains("no DHD type called Sign"));
+        V3ShapeRegistry.clear();
+        loadOneRingAndOneDhd(new File(dir, "b"), "Standard", "Sign");
+        assertEquals("Standard", ShapeAliases.expand("standardsigndial").alias().ring());
+        assertTrue(ShapeAliases.expand("Standard").refusal().contains("not an old paired shape name"));
+
+        final StargateShape edited = new StargateShape();
+        edited.setShapeName("StandardSignDial");
+        StargateShapeRegistry.getStargateShapes().put("StandardSignDial", edited);
+        try
+        {
+            assertTrue(ShapeAliases.expand("StandardSignDial").refusal().contains("a version 2 shape called StandardSignDial is loaded"),
+                "an edited copy of the old file is still that shape");
+        }
+        finally
+        {
+            StargateShapeRegistry.getStargateShapes().remove("StandardSignDial");
+            V3ShapeRegistry.clear();
+        }
     }
 
     @Test

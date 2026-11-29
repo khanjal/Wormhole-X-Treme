@@ -132,4 +132,80 @@ class ButtonLeverHitTest
         assertFalse(GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonBlock())),
             "a button that is not a DHD and answers no pending command is not ours");
     }
+
+    private void loadAVersionThreeRing() throws Exception
+    {
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("v3click").toFile();
+        final java.io.File rings = new java.io.File(dir, "gate");
+        assertTrue(rings.mkdirs());
+        java.nio.file.Files.write(new java.io.File(rings, "Ring.shape").toPath(), java.util.List.of(
+            "Name=R", "Version=3", "GateShape=", "", "Layer#1=", "[S][S][S]", "[S][P][S]", "[S][S:EP][S]", ""));
+        com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, new java.io.File(dir, "dhd"));
+    }
+
+    /** A pending completion whose request to search has lapsed says to ask again, once the server has version 3 rings. */
+    @Test
+    void aLapsedRequestToCompleteSaysToRunTheCommandAgain() throws Exception
+    {
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        loadAVersionThreeRing();
+        try
+        {
+            Complete.addPendingCompletion(player, "newgate", "", "");
+            com.wormhole_xtreme.wormhole.logic.DhdIntent.clear(player.getUniqueId());   // two minutes passed, or a world change
+
+            final Block button = buttonBlock();
+            final org.bukkit.block.data.Directional facing = mock(org.bukkit.block.data.Directional.class);
+            when(facing.getFacing()).thenReturn(BlockFace.NORTH);
+            when(button.getBlockData()).thenReturn(facing);
+
+            GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, button));
+
+            verify(player).sendMessage(contains("run out. Run /wormhole complete again"));
+            org.mockito.Mockito.verify(player, org.mockito.Mockito.never()).sendMessage(contains("No gate detected"));
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A server with no version 3 ring never hears of it: the old answer, as before. */
+    @Test
+    void withNoVersionThreeRingTheOldAnswerIsUnchanged()
+    {
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        Complete.addPendingCompletion(player, "newgate", "", "");
+        com.wormhole_xtreme.wormhole.logic.DhdIntent.clear(player.getUniqueId());
+
+        GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonBlock()));
+
+        verify(player).sendMessage(contains("No gate detected"));
+    }
+
+    /** A refused builder is told once, not told they lack permission and then that nothing was detected. */
+    @Test
+    void aPlayerRefusedAtAVersionThreeClickHearsOneMessage() throws Exception
+    {
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        loadAVersionThreeRing();
+        try
+        {
+            Complete.addPendingCompletion(player, "newgate", "", "");
+            final Block button = buttonBlock();
+            final org.bukkit.block.data.Directional facing = mock(org.bukkit.block.data.Directional.class);
+            when(facing.getFacing()).thenReturn(BlockFace.NORTH);
+            when(button.getBlockData()).thenReturn(facing);
+
+            GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, button));
+
+            verify(player).sendMessage(contains("You lack the permissions"));
+            org.mockito.Mockito.verify(player, org.mockito.Mockito.never()).sendMessage(contains("No gate detected"));
+            org.mockito.Mockito.verify(player, org.mockito.Mockito.times(1)).sendMessage(org.mockito.ArgumentMatchers.anyString());
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
 }

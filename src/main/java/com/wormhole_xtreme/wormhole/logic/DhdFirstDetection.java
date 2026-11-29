@@ -381,11 +381,13 @@ public final class DhdFirstDetection
             return Outcome.NONE;
         }
         final boolean[] cut = new boolean[1];
-        final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, existing, budget, requiredFrame, cut);
+        final List<Placement> placements = placements(clicked, holder, dhd, range, usable, candidates, radius, existing, budget,
+            requiredFrame, cut);
         if (cut[0])
         {
             // A search that was stopped has not seen every ring, so what it found is not the best: refuse rather than bind it.
-            return new Outcome(null, "Too many places to look for this gate's ring around that DHD; build the DHD closer to the ring.");
+            return new Outcome(null, "Too many blocks like the ring's frame stand around that DHD to tell which gate you mean; "
+                + "clear the stray ones, or build the gate away from them.");
         }
         return choose(world, clicked, dhd, placements);
     }
@@ -629,11 +631,16 @@ public final class DhdFirstDetection
     }
 
     private static List<Placement> placements(final Block clicked, final Block holder, final DhdMatch dhd,
-        final int range, final List<RingShape> rings, final List<int[]> candidates, final Stargate existing,
-        final ReadBudget budget, final Set<String> requiredFrame, final boolean[] cut)
+        final int range, final List<RingShape> rings, final List<int[]> candidates, final int radius,
+        final Stargate existing, final ReadBudget budget, final Set<String> requiredFrame, final boolean[] cut)
     {
         final World world = clicked.getWorld();
         final Set<String> dhdCells = dhdCells(dhd);
+        final Set<String> standing = new HashSet<>();
+        for (final int[] c : candidates)
+        {
+            standing.add(c[0] + "," + c[1] + "," + c[2]);
+        }
         final Map<String, Placement> found = new LinkedHashMap<>();
         int attempts = 0;
         for (final RingShape ring : rings)
@@ -644,17 +651,24 @@ public final class DhdFirstDetection
                 continue;
             }
             final int reach = extent(ring);
+            final List<int[]> sample = sampleOf(ring);
             for (final BlockFace facing : FACINGS)
             {
                 for (final int[] c : candidates)
                 {
+                    final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], facing);
+                    // Cheap rejections first, from what the scan already holds and without a read, so a floor of the
+                    // ring's own frame material is not an attempt at every block of it.
+                    if (!notBehind(grid, holder) || !samplesStand(grid, sample, standing, holder, radius))
+                    {
+                        continue;
+                    }
                     if (++attempts > maxAttempts)
                     {
                         cut[0] = true;
                         return new ArrayList<>(found.values());
                     }
-                    final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], facing);
-                    if (!notBehind(grid, holder) || !chunksLoaded(world, c, reach))
+                    if (!chunksLoaded(world, c, reach))
                     {
                         continue;
                     }
@@ -672,6 +686,52 @@ public final class DhdFirstDetection
             }
         }
         return new ArrayList<>(found.values());
+    }
+
+    /**
+     * A dozen of a ring's frame cells, spread through all of them, which must all be frame material for the ring to
+     * stand anywhere: {@code {layer, row, column}} each.
+     */
+    private static List<int[]> sampleOf(final RingShape ring)
+    {
+        final List<int[]> all = new ArrayList<>();
+        for (int layerIdx = 1; layerIdx < ring.getShapeLayers().size(); layerIdx++)
+        {
+            final StargateShapeLayer layer = ring.getShapeLayers().get(layerIdx);
+            if (layer != null)
+            {
+                for (final Integer[] p : layer.getLayerBlockPositions())
+                {
+                    all.add(new int[] {layerIdx, p[1], p[2]});
+                }
+            }
+        }
+        final List<int[]> sample = new ArrayList<>();
+        final int step = Math.max(1, all.size() / 12);
+        for (int i = 0; i < all.size(); i += step)
+        {
+            sample.add(all.get(i));
+        }
+        return sample;
+    }
+
+    /** Whether every sampled frame cell that lies within the scanned cube is a block the scan found. */
+    private static boolean samplesStand(final GateGrid grid, final List<int[]> sample, final Set<String> standing,
+        final Block holder, final int radius)
+    {
+        for (final int[] cell : sample)
+        {
+            final int x = grid.x(cell[0], cell[2]);
+            final int y = grid.y(cell[1]);
+            final int z = grid.z(cell[0], cell[2]);
+            final boolean inCube = Math.abs(x - holder.getX()) <= radius && Math.abs(y - holder.getY()) <= radius
+                && Math.abs(z - holder.getZ()) <= radius;
+            if (inCube && !standing.contains(x + "," + y + "," + z))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Every chunk a ring anchored at a cell could touch is loaded, so matching it reads no unloaded chunk. */
