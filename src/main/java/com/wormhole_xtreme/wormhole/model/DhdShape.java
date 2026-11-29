@@ -125,7 +125,10 @@ public final class DhdShape
         return 0;
     }
 
-    /** Reads each {@code Layer#N=} block; the first layer's rows set the grid, as in a ring. */
+    /**
+     * Reads each {@code Layer#N=} block; the first layer's rows set the grid, as in a ring. It trusts the file to
+     * have passed {@link ShapeV3Rules#requireValid} first, which the constructor guarantees.
+     */
     private void readLayers(final String[] fileLines)
     {
         int height = -1;
