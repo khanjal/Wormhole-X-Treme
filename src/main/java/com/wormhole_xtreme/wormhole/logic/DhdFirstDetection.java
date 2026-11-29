@@ -61,6 +61,9 @@ public final class DhdFirstDetection
     /** The most ring placements one click will test before giving up on the rest. */
     static int maxAttempts = 4_000;
 
+    /** The most cheap candidate checks one search makes, which cost no reads but are work: see {@link #placeRing}. */
+    static int maxWork = 1_000_000;
+
     /** What one search may read: {@link #READ_BUDGET}, held here so a test can make a search run out. */
     static int readBudget = READ_BUDGET;
 
@@ -77,6 +80,9 @@ public final class DhdFirstDetection
     public record Outcome(Stargate gate, String ambiguity)
     {
         static final Outcome NONE = new Outcome(null, null);
+
+        /** What a player who searched a moment ago gets, told apart from {@link #NONE} by identity, not by value. */
+        public static final Outcome WAIT = new Outcome(null, null);
     }
 
     /** What stands around a button: a DHD type, where its cells are, and whether its sign is hung. */
@@ -129,13 +135,13 @@ public final class DhdFirstDetection
      *
      * @param player
      *            who clicked
-     * @return the outcome, or none if the player searched a moment ago
+     * @return the outcome, or {@link Outcome#WAIT} if the player searched a moment ago
      */
     public static Outcome detect(final java.util.UUID player, final Block clicked, final BlockFace facing)
     {
         if (!DhdRateLimit.tryAcquire(player))
         {
-            return Outcome.NONE;
+            return Outcome.WAIT;
         }
         return detect(clicked, facing, true, null);
     }
@@ -311,6 +317,12 @@ public final class DhdFirstDetection
         }
     }
 
+    /** Sets where the per-player rate limit takes the time from, for a test in another package; null for the real clock. */
+    public static void rateLimitClockForTest(final java.util.function.LongSupplier clock)
+    {
+        DhdRateLimit.clock = clock == null ? System::currentTimeMillis : clock;
+    }
+
     /** Forgets every remembered miss, as when the shapes are reloaded. */
     public static void forgetMisses()
     {
@@ -325,7 +337,10 @@ public final class DhdFirstDetection
      */
     public static void blockChanged(final World world, final int x, final int y, final int z)
     {
-        DhdNegativeCache.blockChanged(world, x, y, z);
+        // What a search reads reaches as far as the range plus the biggest loaded ring, which may be past the cache's span.
+        final int span = Math.max(DhdNegativeCache.SPAN,
+            DhdRange.MAX + reachOf(new ArrayList<>(V3ShapeRegistry.getRings().values())));
+        DhdNegativeCache.blockChanged(world, x, y, z, span);
     }
 
     private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
@@ -382,7 +397,15 @@ public final class DhdFirstDetection
         int range;
         int radius;
         Set<String> dhdCells;
-        Set<String> standing;
+        Set<Long> standing;
+        /** Rings tried and cheap checks made, counted against {@link #maxAttempts} and {@link #maxWork}; cut when spent. */
+        int attempts;
+        int work;
+        boolean cut;
+        /** The way the clicked button faces, which settles a ring the DHD stands in the plane of. */
+        BlockFace buttonFacing;
+        /** Set when a symmetric ring fits both ways and nothing says which. */
+        String undecided;
 
         Search(final World world, final Block clicked, final Block holder, final Stargate existing, final ReadBudget budget)
         {
@@ -427,17 +450,27 @@ public final class DhdFirstDetection
         s.standing = new HashSet<>();
         for (final int[] c : candidates)
         {
-            s.standing.add(c[0] + "," + c[1] + "," + c[2]);
+            s.standing.add(pack(c[0], c[1], c[2]));
         }
-        final boolean[] cut = new boolean[1];
-        final List<Placement> placements = placements(s, usable, candidates, cut);
-        if (cut[0])
+        s.buttonFacing = facing;
+        final List<Placement> placements = placements(s, usable, candidates);
+        if (s.cut)
         {
             // A search that was stopped has not seen every ring, so what it found is not the best: refuse rather than bind it.
             return new Outcome(null, "Too many blocks like the ring's frame stand around that DHD to tell which gate you mean; "
                 + "clear the stray ones, or build the gate away from them.");
         }
+        if (s.undecided != null)
+        {
+            return new Outcome(null, s.undecided);
+        }
         return choose(s.world, s.clicked, s.dhd, placements);
+    }
+
+    /** A block position as one number, so a search holds no strings per block. */
+    private static long pack(final int x, final int y, final int z)
+    {
+        return ((x & 0x3FFFFFFL) << 38) | ((z & 0x3FFFFFFL) << 12) | (y & 0xFFFL);
     }
 
     /** Blocks in the cube of a radius. */
@@ -754,15 +787,13 @@ public final class DhdFirstDetection
         return null;
     }
 
-    private static List<Placement> placements(final Search s, final List<RingShape> rings, final List<int[]> candidates,
-        final boolean[] cut)
+    private static List<Placement> placements(final Search s, final List<RingShape> rings, final List<int[]> candidates)
     {
         final Map<String, Placement> found = new LinkedHashMap<>();
-        final int[] attempts = {0};
         for (final RingShape ring : rings)
         {
             final Reference reference = referenceOf(ring);
-            if (reference != null && !placeRing(s, ring, reference, candidates, found, attempts, cut))
+            if (reference != null && !placeRing(s, ring, reference, candidates, found))
             {
                 break;
             }
@@ -772,13 +803,20 @@ public final class DhdFirstDetection
 
     /** Tries one ring at every candidate and facing; false once the search has been cut short. */
     private static boolean placeRing(final Search s, final RingShape ring, final Reference reference, final List<int[]> candidates,
-        final Map<String, Placement> found, final int[] attempts, final boolean[] cut)
+        final Map<String, Placement> found)
     {
         final List<int[]> sample = sampleOf(ring);
         for (final BlockFace facing : FACINGS)
         {
             for (final int[] c : candidates)
             {
+                // The cheap checks below cost no reads, but they are work all the same, and with many ring files it
+                // adds up: it is capped too, and ends the search as the attempts cap does.
+                if (++s.work > maxWork)
+                {
+                    s.cut = true;
+                    return false;
+                }
                 final GateGrid grid = GateGrid.fromMarker(reference.layer(), reference.pos(), c[0], c[1], c[2], facing);
                 // Cheap rejections first, from what the scan already holds and without a read, so a floor of the
                 // ring's own frame material is not an attempt at every block of it.
@@ -786,19 +824,41 @@ public final class DhdFirstDetection
                 {
                     continue;
                 }
-                if (++attempts[0] > maxAttempts)
+                if (++s.attempts > maxAttempts)
                 {
-                    cut[0] = true;
+                    s.cut = true;
                     return false;
                 }
                 final Placement placement = tryPlace(s, ring, grid, c);
                 if (placement != null)
                 {
-                    found.putIfAbsent(ring.getShapeName() + "|" + placement.frame(), placement);
+                    keep(s, found, ring.getShapeName() + "|" + placement.frame(), placement);
                 }
             }
         }
         return true;
+    }
+
+    /**
+     * Keeps a placement. A symmetric ring built in the plane of its DHD fits facing either way with the same frame:
+     * the facing the DHD's button faces wins; if neither does, nothing says which way it faces and the search says so.
+     */
+    private static void keep(final Search s, final Map<String, Placement> found, final String key, final Placement placement)
+    {
+        final Placement held = found.putIfAbsent(key, placement);
+        if (held == null || held.grid().facing() == placement.grid().facing())
+        {
+            return;
+        }
+        if (placement.grid().facing() == s.buttonFacing)
+        {
+            found.put(key, placement);
+        }
+        else if (held.grid().facing() != s.buttonFacing)
+        {
+            s.undecided = "The DHD stands in the plane of the ring " + placement.ring().getShapeName()
+                + ", so the ring could face either way; stand the DHD in front of it or behind it.";
+        }
     }
 
     private static Placement tryPlace(final Search s, final RingShape ring, final GateGrid grid, final int[] anchor)
@@ -840,7 +900,7 @@ public final class DhdFirstDetection
     }
 
     /** Whether every sampled frame cell that lies within the scanned cube is a block the scan found. */
-    private static boolean samplesStand(final GateGrid grid, final List<int[]> sample, final Set<String> standing,
+    private static boolean samplesStand(final GateGrid grid, final List<int[]> sample, final Set<Long> standing,
         final Block holder, final int radius)
     {
         for (final int[] cell : sample)
@@ -850,7 +910,7 @@ public final class DhdFirstDetection
             final int z = grid.z(cell[0], cell[2]);
             final boolean inCube = Math.abs(x - holder.getX()) <= radius && Math.abs(y - holder.getY()) <= radius
                 && Math.abs(z - holder.getZ()) <= radius;
-            if (inCube && !standing.contains(x + "," + y + "," + z))
+            if (inCube && !standing.contains(pack(x, y, z)))
             {
                 return false;
             }

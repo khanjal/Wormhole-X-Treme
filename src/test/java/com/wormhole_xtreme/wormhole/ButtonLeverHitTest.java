@@ -208,6 +208,35 @@ class ButtonLeverHitTest
         }
     }
 
+    /** A second press a moment after a search is told to wait, not that no gate was detected. */
+    @Test
+    void aPressRightAfterASearchIsToldToWait() throws Exception
+    {
+        final java.util.UUID id = java.util.UUID.randomUUID();
+        when(player.getUniqueId()).thenReturn(id);
+        when(player.isOp()).thenReturn(true);
+        when(player.hasPermission(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        loadAVersionThreePair();
+        try
+        {
+            Complete.addPendingCompletion(player, "newgate", "", "");
+            com.wormhole_xtreme.wormhole.logic.DhdIntent.arm(id);
+            // The time stands still, so the second press is too soon however long this test takes to run.
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.rateLimitClockForTest(() -> 1_000_000L);
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detect(id, buttonInStone(true), org.bukkit.block.BlockFace.NORTH);
+
+            GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonInStone(true)));
+
+            verify(player).sendMessage(contains("Wait a moment"));
+            verify(player, never()).sendMessage(contains("No gate detected"));
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.rateLimitClockForTest(null);
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
+
     /** A version 2 builder's mis-click, far from any frame, gets the version 2 diagnostics and no hint about version 3. */
     @Test
     void aMisClickFarFromAnyFrameKeepsTheVersionTwoAnswerEvenWithRingsLoaded() throws Exception
