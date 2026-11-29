@@ -1630,7 +1630,7 @@ public class Stargate implements GateIris
         {
             for (final Block b : new Block[] {dhd.holder(), dhd.button(), dhd.sign(), dhd.irisLever()})
             {
-                if (b != null && b.getLocation() != null)
+                if (b != null)
                 {
                     out.add(b.getLocation());
                 }

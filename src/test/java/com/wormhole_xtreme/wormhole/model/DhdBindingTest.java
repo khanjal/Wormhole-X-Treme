@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -283,7 +285,7 @@ class DhdBindingTest
 
         StargateManager.registerStargate(s);
 
-        org.mockito.Mockito.verify(button, org.mockito.Mockito.never()).getBlockData();
+        verify(button, never()).getBlockData();
         assertSame(s, StargateManager.getGateFromBlock(button), "the button is still indexed, from saved data");
     }
 
