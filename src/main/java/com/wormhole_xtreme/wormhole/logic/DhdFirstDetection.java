@@ -263,6 +263,37 @@ public final class DhdFirstDetection
             && !StargateShapeRegistry.isStargateShape(gate.getGateShapeName());
     }
 
+    /**
+     * Whether a click could have been on a version 3 DHD: a block a loaded DHD type fits, with frame material of
+     * some palette within five blocks. Cheap (a few reads), for deciding whether a hint about version 3 is fair.
+     *
+     * @return true if it could
+     */
+    public static boolean mightBeDhd(final Block clicked, final BlockFace facing)
+    {
+        if (V3ShapeRegistry.getRings().isEmpty() || V3ShapeRegistry.getDhds().isEmpty() || clicked == null || facing == null)
+        {
+            return false;
+        }
+        final World world = clicked.getWorld();
+        if (!loaded(world, clicked.getX(), clicked.getZ()))
+        {
+            return false;
+        }
+        final ReadBudget budget = new ReadBudget(2_000);
+        try
+        {
+            final Block holder = holderOfButton(clicked, facing);
+            return loaded(world, holder.getX(), holder.getZ())
+                && bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget) != null
+                && !scan(world, holder, 5, budget).isEmpty();
+        }
+        catch (final ReadBudget.Exceeded spent)
+        {
+            return false;
+        }
+    }
+
     /** Forgets every remembered miss, as when the shapes are reloaded. */
     public static void forgetMisses()
     {
@@ -557,12 +588,24 @@ public final class DhdFirstDetection
         return reach;
     }
 
+    /** The frame cells a ring must have in frame material: its lit cells may be chevron material instead. */
     private static int frameCells(final RingShape ring)
     {
         int count = 0;
         for (final StargateShapeLayer layer : ring.getShapeLayers())
         {
-            count += layer == null ? 0 : layer.getLayerBlockPositions().size();
+            if (layer != null)
+            {
+                final Set<Long> lit = new HashSet<>();
+                for (final List<Integer[]> wave : layer.getLayerLightPositions())
+                {
+                    if (wave != null)
+                    {
+                        wave.forEach(p -> lit.add(StargateHelper.cellKey(p)));
+                    }
+                }
+                count += (int) layer.getLayerBlockPositions().stream().filter(p -> !lit.contains(StargateHelper.cellKey(p))).count();
+            }
         }
         return count;
     }
@@ -673,9 +716,22 @@ public final class DhdFirstDetection
             final StargateShapeLayer layer = ring.getShapeLayers().get(layerIdx);
             if (layer != null)
             {
+                // A lit cell ([S:L#n]) may be built in the chevron material, which the scan does not collect, as
+                // StargateHelper.cellMatches accepts: only a cell that must be frame material is a sample.
+                final Set<Long> lit = new HashSet<>();
+                for (final List<Integer[]> wave : layer.getLayerLightPositions())
+                {
+                    if (wave != null)
+                    {
+                        wave.forEach(p -> lit.add(StargateHelper.cellKey(p)));
+                    }
+                }
                 for (final Integer[] p : layer.getLayerBlockPositions())
                 {
-                    all.add(new int[] {layerIdx, p[1], p[2]});
+                    if (!lit.contains(StargateHelper.cellKey(p)))
+                    {
+                        all.add(new int[] {layerIdx, p[1], p[2]});
+                    }
                 }
             }
         }
