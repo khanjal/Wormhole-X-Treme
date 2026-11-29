@@ -1479,3 +1479,25 @@ Two things that follow from it, worth knowing before filing an issue:
 A release also closes its milestone: `release.yml` closes the open milestone named for the
 tag's version once the release is published, if it has no open issues. One that still does
 is left open with a warning in the run, and a tag with no such milestone is skipped.
+
+### The `v2.0` branch
+
+Work towards 2.0.0 ([the plan](design/2.0-dhd-as-a-type.md)) lands on the long-lived branch `v2.0`, one
+pull request per piece, each branched from `v2.0` (or from the piece before it) and based on it. `main` keeps
+the 1.x line, and `v2.0` never merges into it until the 2.0.0 release PR.
+
+**Merging `main` in.** `v2.0` has no upstream and other branches build on it, so it is never rebased:
+merge `main` into it, with a merge commit, whenever `main` has moved, and at least weekly while 1.x releases
+are landing.
+
+```
+git fetch origin
+git checkout v2.0
+git merge origin/main
+```
+
+- The pom stays `2.0.0-SNAPSHOT` and the top changelog heading stays `2.0.0 (unreleased)`; if a merge brings
+  in a 1.x pom version or heading, keep the 2.0 one. A new 1.x release's own entries sit below the 2.0.0 heading.
+- The shipped shapes, `shapes/shipped-shapes.txt` and the shape docs are the likeliest conflicts, because 1.x
+  fixes touch the same files the pieces rewrite. Resolve towards the piece's meaning, then run the shape tests.
+- Run the local checks before pushing the merge. Pieces in flight merge `v2.0` in after it has moved, the same way.
