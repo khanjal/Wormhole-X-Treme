@@ -799,12 +799,15 @@ public final class ShapeV3Rules
         }
     }
 
-    /** Whether any cell is a frame cell ([S]) with no light marker ([L#n]). */
+    /**
+     * Whether any cell is a frame cell the reader records as one: an {@code [S]} with no light marker ({@code [L#n]})
+     * and no chevron marker ({@code [C]}), since {@code [S:C]} is read as a chevron only and is no frame cell.
+     */
     private static boolean hasUnlitFrameCell(final Scan scan)
     {
         for (final Set<String> tokens : scan.cells.values())
         {
-            if (tokens.contains("S") && tokens.stream().noneMatch(t -> t.startsWith("L#")))
+            if (tokens.contains("S") && !tokens.contains("C") && tokens.stream().noneMatch(t -> t.startsWith("L#")))
             {
                 return true;
             }
