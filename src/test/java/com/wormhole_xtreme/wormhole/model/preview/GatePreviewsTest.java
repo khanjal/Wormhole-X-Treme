@@ -88,6 +88,7 @@ import com.wormhole_xtreme.wormhole.logic.DialSpin;
 import com.wormhole_xtreme.wormhole.logic.DialSpinPattern;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Cell;
+import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Palette;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Part;
 import com.wormhole_xtreme.wormhole.logic.GateGrid;
 import com.wormhole_xtreme.wormhole.model.GateSounds;
@@ -5528,10 +5529,10 @@ class GatePreviewsTest
                 case "getBlockData" -> GatePreviews.blockData.apply(standing.getOrDefault(at, Material.AIR));
                 case "setBlockData" ->
                 {
-                    if (failWriteAt > 0 && written.size() + 1 == failWriteAt)
+                    if (failWrites.contains(written.size() + 1))
                     {
                         written.add(at);
-                        throw new IllegalStateException("this block could not be written");
+                        throw failWriteWith;
                     }
                     data.forEach((material, shown) ->
                     {
@@ -5646,8 +5647,9 @@ class GatePreviewsTest
         assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "every block is air again: " + standing);
     }
 
-    /** The number of the block write that throws, counting every write, or 0 for none. */
-    private int failWriteAt;
+    /** The numbers of the block writes that throw, counting every write, and what each throws. */
+    private final Set<Integer> failWrites = new java.util.HashSet<>();
+    private Throwable failWriteWith = new IllegalStateException("this block could not be written");
 
     /** Something that throws while the ring is being built, not only while it is searched for, leaves nothing standing. */
     @Test
@@ -5659,7 +5661,7 @@ class GatePreviewsTest
         final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
         final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
         final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
-        failWriteAt = 5;
+        failWrites.add(5);
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
             () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
@@ -5681,13 +5683,85 @@ class GatePreviewsTest
         final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
         final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
         // The placing writes every block once; the second write after that is the second undo step's.
-        failWriteAt = GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size() + 2;
+        failWrites.add(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size() + 2);
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
             () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
 
         assertEquals(1, standing.values().stream().filter(m -> m != Material.AIR).count(),
             "only the block whose own step failed is left: " + standing);
+    }
+
+    /** An Error from an undo step is not swallowed, and the steps after it still run. */
+    @Test
+    void anErrorFromAnUndoStepStillPropagatesAfterTheOtherStepsRun() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        failWriteWith = new AssertionError("an undo step failed hard");
+        failWrites.add(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size() + 2);
+
+        final AssertionError thrown = org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertSame(failWriteWith, thrown);
+        assertEquals(1, standing.values().stream().filter(m -> m != Material.AIR).count(),
+            "the steps after the one that failed still ran: " + standing);
+    }
+
+    /** An undo step that throws the very exception already in flight does not stop the loop. */
+    @Test
+    void anUndoStepThrowingTheExceptionAlreadyInFlightDoesNotStopTheLoop() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        // The fifth write fails and so does the seventh, which is an undo step: with the same exception.
+        failWrites.add(5);
+        failWrites.add(7);
+
+        final IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertSame(failWriteWith, thrown);
+        assertEquals(1, standing.values().stream().filter(m -> m != Material.AIR).count(),
+            "all the other steps ran: " + standing);
+    }
+
+    /** A ring over a gate with no button is taken back, not left standing as stray blocks. */
+    @Test
+    void aRingOverAGateWithNoButtonIsTakenBack() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        final List<Cell> cells = new ArrayList<>(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()));
+        cells.removeIf(c -> c.part() == Part.BUTTON);
+        final GatePreview preview = new GatePreview(light, ring, at.ring(), Palette.of(ring, null), cells,
+            GateBlueprint.openingOf(ring, at.ring()), GateBlueprint.wooshOf(ring, at.ring()));
+        preview.dhdType(dhd.getName());
+        final var first = cells.get(0);
+        final Stargate there = mock(Stargate.class);
+        GatePreviews.occupied = (w, x, y, z) -> x == first.x() && y == first.y() && z == first.z();
+        GatePreviews.gateAt = (w, x, y, z) -> there;
+
+        final GatePreviews.Placed placed = PreviewPlacer.place(preview, true);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertFalse(written.isEmpty(), "blocks were placed");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and taken back: " + standing);
     }
 
     /** What was placed and taken back is told to CoreProtect as a removal, and what stood there as a placement. */

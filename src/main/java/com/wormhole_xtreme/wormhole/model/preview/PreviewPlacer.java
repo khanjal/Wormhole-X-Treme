@@ -71,27 +71,32 @@ final class PreviewPlacer
      */
     private static Placed placeAndFind(final GatePreview preview, final Stargate under, final List<Runnable> undo)
     {
-        boolean kept = false;
+        Placed result = null;
+        boolean handled = false;
         try
         {
             final Block button = build(preview, undo);
-            final Placed result = (under != null) ? repaired(under, button) : find(preview, button);
-            kept = result.outcome() == Outcome.PLACED || result.outcome() == Outcome.REPAIRED;
-            return result;
+            result = (under != null) ? repaired(under, button) : find(preview, button);
         }
         catch (final RuntimeException broken)
         {
-            kept = true;   // taken back here, with the failure in flight
-            takeBack(undo, broken);
+            handled = true;
+            takeBack(undo, broken, true);
             throw broken;
         }
         finally
         {
-            if (!kept)
+            if (result == null && !handled)
             {
-                takeBack(undo, null);
+                // An Error is on its way out: take the ring back, and let nothing a step throws replace it.
+                takeBack(undo, null, false);
             }
         }
+        if (result.outcome() != Outcome.PLACED && result.outcome() != Outcome.REPAIRED)
+        {
+            takeBack(undo, null, true);
+        }
+        return result;
     }
 
     private static Placed repaired(final Stargate under, final Block button)
@@ -100,41 +105,50 @@ final class PreviewPlacer
     }
 
     /**
-     * Runs every undo step, last first, even when one throws. A step that throws is added to the failure already
-     * in flight; with none in flight, the first is thrown once every step has run.
+     * Runs every undo step, last first, whatever one of them throws. A step's exception does not stop the steps
+     * after it: the first failure is kept, the others are added to it as suppressed, and when it is not the one
+     * already in flight it is thrown once every step has run (if {@code mayThrow}). An Error from a step is never
+     * caught: it propagates once the remaining steps have run, so it is never swallowed for a later exception.
      */
-    private static void takeBack(final List<Runnable> undo, final Throwable inFlight)
+    private static void takeBack(final List<Runnable> undo, final RuntimeException inFlight, final boolean mayThrow)
     {
         if (undo == null)
         {
             return;
         }
-        RuntimeException first = null;
-        for (int i = undo.size() - 1; i >= 0; i--)
+        final RuntimeException[] failure = {inFlight};
+        runFrom(undo, undo.size() - 1, failure);
+        if (mayThrow && failure[0] != inFlight)
         {
-            try
+            throw failure[0];
+        }
+    }
+
+    /** Runs the step at an index, then (in a finally, so an Error cannot skip them) every step before it. */
+    private static void runFrom(final List<Runnable> undo, final int index, final RuntimeException[] failure)
+    {
+        if (index < 0)
+        {
+            return;
+        }
+        try
+        {
+            undo.get(index).run();
+        }
+        catch (final RuntimeException failed)
+        {
+            if (failure[0] == null)
             {
-                undo.get(i).run();
+                failure[0] = failed;
             }
-            catch (final RuntimeException failed)
+            else if (failure[0] != failed)
             {
-                if (inFlight != null)
-                {
-                    inFlight.addSuppressed(failed);
-                }
-                else if (first == null)
-                {
-                    first = failed;
-                }
-                else
-                {
-                    first.addSuppressed(failed);
-                }
+                failure[0].addSuppressed(failed);
             }
         }
-        if (first != null)
+        finally
         {
-            throw first;
+            runFrom(undo, index - 1, failure);
         }
     }
 
