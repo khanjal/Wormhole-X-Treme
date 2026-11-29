@@ -12,6 +12,10 @@ import org.bukkit.block.BlockFace;
  *
  * <p>An entry lasts {@link #TTL_MS} and is dropped as soon as a block changes near it, because the
  * ring may just have been finished. Bounded: past {@link #MAX_ENTRIES} the memo empties itself.
+ *
+ * <p>It is told of block changes by the block place and break listeners only. A piston, an explosion, flowing
+ * fluid or a world editor that changes blocks without them does not reach it, and no listener is added for those:
+ * the {@link #TTL_MS} expiry bounds how long such a change can go unseen, and a shape reload clears the memo.
  */
 final class DhdNegativeCache
 {
@@ -74,13 +78,24 @@ final class DhdNegativeCache
      */
     static void blockChanged(final World world, final int x, final int y, final int z)
     {
+        blockChanged(world, x, y, z, SPAN);
+    }
+
+    /**
+     * Forgets every miss a change at this block could have undone, with the span of what a search reads.
+     *
+     * @param span
+     *            blocks, each axis, within which a change counts: the DHD range plus the biggest loaded ring's reach
+     */
+    static void blockChanged(final World world, final int x, final int y, final int z, final int span)
+    {
         if (MISSES.isEmpty())
         {
             return;
         }
         final String name = world.getName();
-        MISSES.values().removeIf(e -> e.world().equals(name) && Math.abs(e.x() - x) <= SPAN
-            && Math.abs(e.y() - y) <= SPAN && Math.abs(e.z() - z) <= SPAN);
+        MISSES.values().removeIf(e -> e.world().equals(name) && Math.abs(e.x() - x) <= span
+            && Math.abs(e.y() - y) <= span && Math.abs(e.z() - z) <= span);
     }
 
     /** Forgets everything, as when the shapes are reloaded. */
