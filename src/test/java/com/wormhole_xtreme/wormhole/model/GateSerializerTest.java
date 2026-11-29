@@ -378,6 +378,9 @@ class GateSerializerTest
             assertEquals(Material.values()[8], s.getGateCustomStructureMaterial());
             assertEquals(3, s.getGateStructureBlocks().size());
             verify(plugin).prettyLog(eq(Level.WARNING), contains("not all byte data was read"));
+            // The names trial gets as far as an eight-byte "name" no material has, so a trial that
+            // logged would say so here.
+            verify(plugin, never()).prettyLog(eq(Level.WARNING), contains("unknown custom"));
         }
         finally
         {
@@ -480,5 +483,37 @@ class GateSerializerTest
 
         Assertions.assertThrows(java.nio.BufferUnderflowException.class,
             () -> GateSerializer.parseVersionedData(truncated, w, "garbage", null));
+    }
+
+    /** The layout trial must not pick the dial sign up; only the read that is kept does, once. */
+    @Test
+    void aVersion8ReadPicksTheDialSignUpOnce()
+    {
+        final java.util.concurrent.atomic.AtomicInteger signReads = new java.util.concurrent.atomic.AtomicInteger();
+        final World w = mockWorld();
+        when(w.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            final Block b = mock(Block.class);
+            when(b.getX()).thenReturn(invocation.<Integer>getArgument(0));
+            when(b.getY()).thenReturn(invocation.<Integer>getArgument(1));
+            when(b.getZ()).thenReturn(invocation.<Integer>getArgument(2));
+            when(b.getWorld()).thenReturn(w);
+            when(b.getState()).thenAnswer(state -> {
+                signReads.incrementAndGet();
+                return mock(org.bukkit.block.Sign.class);
+            });
+            return b;
+        });
+        when(w.isChunkLoaded(any(org.bukkit.Chunk.class))).thenReturn(true);
+        when(w.isChunkLoaded(isNull(org.bukkit.Chunk.class))).thenReturn(true);
+        final Stargate s1 = minimalGate(w);
+        s1.setGateSignPowered(true);
+        s1.setGateDialSignBlock(w.getBlockAt(5, 6, 7));
+        final byte[] data = originalLayoutVersion8(GateSerializer.stargateToBinary(s1), -1, -1, -1, -1);
+        signReads.set(0);
+
+        final Stargate s2 = GateSerializer.parseVersionedData(data, w, "signed", null);
+
+        assertNotNull(s2.getGateDialSign(), "the kept read finds the sign");
+        assertEquals(1, signReads.get(), "and the trial read did not touch it");
     }
 }
