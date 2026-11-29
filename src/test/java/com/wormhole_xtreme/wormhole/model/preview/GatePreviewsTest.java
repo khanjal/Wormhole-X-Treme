@@ -5528,6 +5528,11 @@ class GatePreviewsTest
                 case "getBlockData" -> GatePreviews.blockData.apply(standing.getOrDefault(at, Material.AIR));
                 case "setBlockData" ->
                 {
+                    if (failWriteAt > 0 && written.size() + 1 == failWriteAt)
+                    {
+                        written.add(at);
+                        throw new IllegalStateException("this block could not be written");
+                    }
                     data.forEach((material, shown) ->
                     {
                         if (shown == args[0])
@@ -5639,6 +5644,50 @@ class GatePreviewsTest
 
         assertFalse(written.isEmpty());
         assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "every block is air again: " + standing);
+    }
+
+    /** The number of the block write that throws, counting every write, or 0 for none. */
+    private int failWriteAt;
+
+    /** Something that throws while the ring is being built, not only while it is searched for, leaves nothing standing. */
+    @Test
+    void aFailureWhileBuildingTheRingPutsBackWhatWasAlreadyPlaced() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        failWriteAt = 5;
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertTrue(written.size() > 5, "blocks were placed before it failed, and taken back after");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and all are air again: " + standing);
+    }
+
+    /** An undo step that throws does not stop the steps after it from running, and is reported once they have. */
+    @Test
+    void anUndoStepThatThrowsDoesNotStopTheOthers() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        // The placing writes every block once; the second write after that is the second undo step's.
+        failWriteAt = GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size() + 2;
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertEquals(1, standing.values().stream().filter(m -> m != Material.AIR).count(),
+            "only the block whose own step failed is left: " + standing);
     }
 
     /** What was placed and taken back is told to CoreProtect as a removal, and what stood there as a placement. */

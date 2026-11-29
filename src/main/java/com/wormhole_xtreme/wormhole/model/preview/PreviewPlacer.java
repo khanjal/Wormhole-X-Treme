@@ -61,44 +61,89 @@ final class PreviewPlacer
         {
             return new Placed(Outcome.IN_THE_WAY, inTheWay, null, null);
         }
-        final List<Runnable> undo = ring ? new ArrayList<>() : null;
-        final Block button = build(preview, undo);
-        if (under != null)
-        {
-            return (button == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.REPAIRED, List.of(), under, button);
-        }
-        return findAndKeep(preview, button, undo);
+        return placeAndFind(preview, under, ring ? new ArrayList<>() : null);
     }
 
-    /** Finds the gate the placed blocks made; a ring that was built and not found is put back as it was. */
-    private static Placed findAndKeep(final GatePreview preview, final Block button, final List<Runnable> undo)
+    /**
+     * Builds the blocks and finds the gate they made. A ring (which has an undo list) that is not kept, whether it
+     * was not found, found nothing to repair, or something threw part-way through building or searching, is put
+     * back as it was, last block first, not left standing as stray blocks.
+     */
+    private static Placed placeAndFind(final GatePreview preview, final Stargate under, final List<Runnable> undo)
+    {
+        final Placed result;
+        try
+        {
+            final Block button = build(preview, undo);
+            result = under != null
+                ? ((button == null) ? refused(Outcome.NOT_FOUND) : new Placed(Outcome.REPAIRED, List.of(), under, button))
+                : find(preview, button);
+        }
+        catch (final RuntimeException | Error broken)
+        {
+            takeBack(undo, broken);
+            throw broken;
+        }
+        if (result.outcome() != Outcome.PLACED && result.outcome() != Outcome.REPAIRED)
+        {
+            takeBack(undo, null);
+        }
+        return result;
+    }
+
+    /**
+     * Runs every undo step, last first, even when one throws. A step that throws is added to the failure already
+     * in flight; with none in flight, the first is thrown once every step has run.
+     */
+    private static void takeBack(final List<Runnable> undo, final Throwable inFlight)
+    {
+        if (undo == null)
+        {
+            return;
+        }
+        RuntimeException first = null;
+        for (int i = undo.size() - 1; i >= 0; i--)
+        {
+            try
+            {
+                undo.get(i).run();
+            }
+            catch (final RuntimeException failed)
+            {
+                if (inFlight != null)
+                {
+                    inFlight.addSuppressed(failed);
+                }
+                else if (first == null)
+                {
+                    first = failed;
+                }
+                else
+                {
+                    first.addSuppressed(failed);
+                }
+            }
+        }
+        if (first != null)
+        {
+            throw first;
+        }
+    }
+
+    /** Finds the gate the placed blocks made. */
+    private static Placed find(final GatePreview preview, final Block button)
     {
         com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome found = null;
         Stargate gate = null;
-        try
+        if (button != null && preview.shape() instanceof RingShape ringShape)
         {
-            if (button != null && preview.shape() instanceof RingShape ringShape)
-            {
-                found = GatePreviews.ringDetector.find(button, preview.grid().facing(), ringShape, frameOf(preview),
-                    preview.dhdType(), preview.grid().facing());
-                gate = found.gate();
-            }
-            else if (button != null)
-            {
-                gate = GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
-            }
+            found = GatePreviews.ringDetector.find(button, preview.grid().facing(), ringShape, frameOf(preview),
+                preview.dhdType(), preview.grid().facing());
+            gate = found.gate();
         }
-        finally
+        else if (button != null)
         {
-            if (gate == null && undo != null)
-            {
-                // A ring that was built and not found, or whose search threw, is put back as it was, last block
-                // first, not left standing as stray blocks.
-                for (int i = undo.size() - 1; i >= 0; i--)
-                {
-                    undo.get(i).run();
-                }
-            }
+            gate = GatePreviews.detector.find(button, preview.grid().facing(), preview.shape());
         }
         if (gate == null && found != null && found.ambiguity() != null)
         {
