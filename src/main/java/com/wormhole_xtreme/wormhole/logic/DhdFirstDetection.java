@@ -2,6 +2,7 @@ package com.wormhole_xtreme.wormhole.logic;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -405,15 +406,15 @@ public final class DhdFirstDetection
             return Outcome.NONE;
         }
         s.range = DhdRange.of(s.dhd.shape());
-        s.radius = searchRadius(s.range, usable);
-        final int smallest = usable.stream().mapToInt(DhdFirstDetection::frameCells).min().orElse(0);
-        // A cheap rejection first (the cube of the range alone), when the budget holds that and the full scan too.
-        if (cube(s.range) + cube(s.radius) + 5_000 <= READ_BUDGET && scan(s.world, s.holder, s.range, s.budget).size() < smallest)
-        {
-            return Outcome.NONE;
-        }
-        final List<int[]> candidates = scan(s.world, s.holder, s.radius, s.budget);
-        if (candidates.size() < smallest)
+        final int reach = reachOf(usable);
+        s.radius = searchRadius(s.range, reach);
+        final Set<Material> materials = materialsOf(usable);
+        final List<int[]> candidates = scan(s.world, s.holder, s.radius, s.budget, materials);
+        // "In range" is decided by the nearest block of a ring (see fit), so a ring in range has all of its blocks
+        // within range plus its own reach of the holder: the count can only rule a ring out over that whole cube.
+        // A cube cut down to the scan budget no longer holds a whole ring, so then there is no count to test.
+        final boolean wholeRings = s.radius >= s.range + reach;
+        if (wholeRings && candidates.size() < usable.stream().mapToInt(DhdFirstDetection::frameCells).min().orElse(0))
         {
             return Outcome.NONE;
         }
@@ -569,6 +570,13 @@ public final class DhdFirstDetection
      */
     static List<int[]> scan(final World world, final Block centre, final int radius, final ReadBudget budget)
     {
+        return scan(world, centre, radius, budget, Set.of());
+    }
+
+    /** As above, and a block of any of the extra materials counts too. */
+    static List<int[]> scan(final World world, final Block centre, final int radius, final ReadBudget budget,
+        final Set<Material> extra)
+    {
         final List<int[]> found = new ArrayList<>();
         for (int x = centre.getX() - radius; x <= centre.getX() + radius; x++)
         {
@@ -581,7 +589,8 @@ public final class DhdFirstDetection
                 for (int y = centre.getY() - radius; y <= centre.getY() + radius; y++)
                 {
                     budget.charge();
-                    if (StargateHelper.isPossibleGateFrameMaterial(world.getBlockAt(x, y, z).getType()))
+                    final Material type = world.getBlockAt(x, y, z).getType();
+                    if (StargateHelper.isPossibleGateFrameMaterial(type) || extra.contains(type))
                     {
                         found.add(new int[] {x, y, z});
                     }
@@ -592,19 +601,39 @@ public final class DhdFirstDetection
     }
 
     /** The range plus the biggest ring's reach, cut down to what {@link #SCAN_BUDGET} allows. */
-    private static int searchRadius(final int range, final List<RingShape> rings)
+    private static int searchRadius(final int range, final int reach)
     {
-        int reach = 0;
-        for (final RingShape ring : rings)
-        {
-            reach = Math.max(reach, extent(ring));
-        }
         int radius = range + reach;
         while (radius > range && cube(radius) > SCAN_BUDGET)
         {
             radius--;
         }
         return radius;
+    }
+
+    /** How far the biggest of the rings reaches from any one of its blocks. */
+    private static int reachOf(final List<RingShape> rings)
+    {
+        int reach = 0;
+        for (final RingShape ring : rings)
+        {
+            reach = Math.max(reach, extent(ring));
+        }
+        return reach;
+    }
+
+    /** The frame materials of the loaded rings, which no version 2 shape or material group need name. */
+    private static Set<Material> materialsOf(final List<RingShape> rings)
+    {
+        final Set<Material> materials = EnumSet.noneOf(Material.class);
+        for (final RingShape ring : rings)
+        {
+            if (ring.getShapeStructureMaterial() != null)
+            {
+                materials.add(ring.getShapeStructureMaterial());
+            }
+        }
+        return materials;
     }
 
     private static int extent(final RingShape ring)
@@ -701,7 +730,8 @@ public final class DhdFirstDetection
         {
             return null;
         }
-        final boolean onFrame = layer.getLayerBlockPositions().stream().anyMatch(p -> p[1] == ep[1] && p[2] == ep[2]);
+        // A lit exit cell may be built in the chevron material, which the scan does not collect: it cannot anchor.
+        final boolean onFrame = mustBeFrame(layer).stream().anyMatch(p -> p[1] == ep[1] && p[2] == ep[2]);
         return onFrame ? new Reference(layerIdx, ep[1], ep[2]) : null;
     }
 
@@ -710,10 +740,10 @@ public final class DhdFirstDetection
         for (int layerIdx = 1; layerIdx < ring.getShapeLayers().size(); layerIdx++)
         {
             final StargateShapeLayer layer = ring.getShapeLayers().get(layerIdx);
-            if (layer != null && !layer.getLayerBlockPositions().isEmpty())
+            final List<Integer[]> cells = layer == null ? List.of() : mustBeFrame(layer);
+            if (!cells.isEmpty())
             {
-                final Integer[] p = layer.getLayerBlockPositions().get(0);
-                return new Reference(layerIdx, p[1], p[2]);
+                return new Reference(layerIdx, cells.get(0)[1], cells.get(0)[2]);
             }
         }
         return null;
