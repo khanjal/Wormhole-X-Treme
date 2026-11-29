@@ -3,6 +3,7 @@ package com.wormhole_xtreme.wormhole.model;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -278,12 +279,16 @@ class ShapeV3GrammarTest
     @Test
     void theModelsRefuseWhatTheRulesRefuse()
     {
-        assertThrows(IllegalArgumentException.class, () -> new RingShape(with(ring(), "[S][P][S]", "[S][S:A][S]")));
-        assertThrows(IllegalArgumentException.class, () -> new DhdShape(with(dhd(), "[RD][S:A][S:D]", "[RD][S][S:D]")));
-        assertThrows(IllegalArgumentException.class, () -> new RingShape(dhd()), "a DHD file is not a ring");
-        assertThrows(IllegalArgumentException.class, () -> new DhdShape(ring()), "a ring file is not a DHD type");
-        assertThrows(IllegalArgumentException.class,
-            () -> new RingShape(with(ring(), "[S][S:EP][S]", "[S][S][S]")), "a ring still needs somewhere to arrive");
+        final String[] ringWithA = with(ring(), "[S][P][S]", "[S][S:A][S]");
+        final String[] dhdWithoutA = with(dhd(), "[RD][S:A][S:D]", "[RD][S][S:D]");
+        final String[] aDhd = dhd();
+        final String[] aRing = ring();
+        final String[] ringWithoutExit = with(ring(), "[S][S:EP][S]", "[S][S][S]");
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(ringWithA));
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(dhdWithoutA));
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(aDhd), "a DHD file is not a ring");
+        assertThrows(IllegalArgumentException.class, () -> new DhdShape(aRing), "a ring file is not a DHD type");
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(ringWithoutExit), "a ring still needs somewhere to arrive");
     }
 
     // ---- models ---------------------------------------------------------------------------
@@ -487,8 +492,10 @@ class ShapeV3GrammarTest
     @Test
     void theGateShapeFactoryRefusesAVersionThreeFileInsteadOfMisreadingItAsTwoDimensional()
     {
-        assertThrows(IllegalArgumentException.class, () -> StargateShapeFactory.createShapeFromFile(ring()));
-        assertThrows(IllegalArgumentException.class, () -> StargateShapeFactory.createShapeFromFile(dhd()));
+        final String[] aRing = ring();
+        final String[] aDhd = dhd();
+        assertThrows(IllegalArgumentException.class, () -> StargateShapeFactory.createShapeFromFile(aRing));
+        assertThrows(IllegalArgumentException.class, () -> StargateShapeFactory.createShapeFromFile(aDhd));
     }
 
     @Test
@@ -884,9 +891,11 @@ class ShapeV3GrammarTest
         };
         try
         {
-            final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new RingShape(ring()));
+            final String[] aRing = ring();
+            final String[] plain = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"};
+            final IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new RingShape(aRing));
             assertTrue(e.getMessage().contains("does not match its file"), e.getMessage());
-            assertThrows(IllegalArgumentException.class, () -> new DhdShape(new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"}));
+            assertThrows(IllegalArgumentException.class, () -> new DhdShape(plain));
         }
         finally
         {
@@ -1188,6 +1197,6 @@ class ShapeV3GrammarTest
         assertEquals(a.getActivation(), b.getActivation());
         assertEquals(a.getActivation().hashCode(), b.getActivation().hashCode());
         assertTrue(a.getActivation().toString().contains("position=[0, 1, 1]"), a.getActivation().toString());
-        assertFalse(a.getActivation().equals(a.getDialSign().orElseThrow()));
+        assertNotEquals(a.getActivation(), a.getDialSign().orElseThrow());
     }
 }

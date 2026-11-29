@@ -80,22 +80,24 @@ public final class DataLayout
         return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, "exports");
     }
 
+    private static final String SHAPES = "shapes";
+
     /** @return the directory gate shapes are read from */
     public static File gateShapes()
     {
-        return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, "shapes", "gate");
+        return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, SHAPES, "gate");
     }
 
     /** @return the directory {@code Version=3} DHD types are read from; not created until something is put there */
     public static File dhdShapes()
     {
-        return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, "shapes", "dhd");
+        return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, SHAPES, "dhd");
     }
 
     /** @return the directory mirror presets are read from */
     public static File mirrorShapes()
     {
-        return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, "shapes", "mirror");
+        return PluginDirectory.resolve(PluginDirectory.PLUGIN_FOLDER, SHAPES, "mirror");
     }
 
     /** @return the owner's chat message files, one {@code <language>.yml} each; written only by {@code lang export} */
