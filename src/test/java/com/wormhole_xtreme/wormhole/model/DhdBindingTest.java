@@ -16,8 +16,10 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.List;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -146,9 +148,12 @@ class DhdBindingTest
         final Stargate s = gate("apart", 10);
         s.setGateDialSignBlock(block(11, 64, 20));
         s.setGateIrisLeverBlock(block(10, 63, 20));
+        final Location frame = new Location(world, 10, 70, 20);
+        s.getGateStructureBlocks().add(frame);
 
         assertEquals(3, s.getDhdBlocks().size(), "button, sign and iris lever; no holder with no readable block data");
-        assertTrue(s.getGateStructureBlocks().isEmpty(), "the frame list is not touched by the DHD");
+        assertFalse(s.getDhdBlocks().contains(frame), "a frame block is not a DHD block");
+        assertEquals(List.of(frame), s.getGateStructureBlocks(), "asking for the DHD blocks leaves the frame list alone");
     }
 
     @Test
@@ -186,9 +191,12 @@ class DhdBindingTest
     void aFileWithoutTheKeyLoadsAndIsInferred() throws Exception
     {
         final Stargate s = gate("old", 10);
+        s.setDhdType("Fancy");
         StargateYamlManager.saveStargate(s, gatesDir());
         final File file = new File(gatesDir(), "old.yml");
-        final String stripped = Files.readString(file.toPath(), StandardCharsets.UTF_8).replaceAll("(?m)^DhdType:.*\\R", "");
+        final String written = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+        assertTrue(written.contains("DhdType: Fancy"), "the key is there to strip");
+        final String stripped = written.replaceAll("(?m)^DhdType:.*\\R", "");
         assertFalse(stripped.contains("DhdType"));
         Files.writeString(file.toPath(), stripped, StandardCharsets.UTF_8);
 
@@ -196,7 +204,7 @@ class DhdBindingTest
 
         final Stargate loaded = StargateManager.getStargate("old");
         assertNotNull(loaded, "a 1.14 file with no DhdType loads");
-        assertEquals(DhdTypes.PLAIN, loaded.getDhdType());
+        assertEquals(DhdTypes.PLAIN, loaded.getDhdType(), "and is inferred, not left as Fancy");
         assertEquals(1, loaded.getDhds().size());
     }
 
@@ -221,6 +229,7 @@ class DhdBindingTest
         final org.bukkit.block.data.Directional data = mock(org.bukkit.block.data.Directional.class);
         when(data.getFacing()).thenReturn(BlockFace.NORTH);
         when(b.getBlockData()).thenAnswer(call -> present.get() ? data : null);
+        when(b.getType()).thenReturn(Material.STONE_BUTTON);
         when(b.getRelative(BlockFace.SOUTH)).thenReturn(holder);
         return b;
     }
@@ -291,5 +300,57 @@ class DhdBindingTest
         assertEquals(DhdTypes.PLAIN, loaded.getDhdType());
         loaded.setGateSignPowered(true);   // a sign hung later, as regen does
         assertEquals(DhdTypes.SIGN, loaded.getDhdType(), "still inferred, so it follows the sign");
+    }
+
+    @Test
+    void aBlockThatIsNoButtonAnyMoreGivesNoHolder()
+    {
+        final Block holder = block(10, 64, 21);
+        final java.util.concurrent.atomic.AtomicBoolean present = new java.util.concurrent.atomic.AtomicBoolean(true);
+        final Block chest = buttonOn(10, holder, present);
+        when(chest.getType()).thenReturn(Material.CHEST);   // another directional block took the button's place
+        final Stargate s = new Stargate();
+        s.setGateName("chest");
+        s.setGateDialLeverBlock(chest);
+        s.setGatePlayerTeleportLocation(new Location(world, 65.0, 65.0, 65.0));
+
+        StargateManager.registerStargate(s);
+
+        assertNull(StargateManager.getGateFromBlock(holder), "the chest's back neighbour is not indexed as a holder");
+        assertNull(s.getDhds().get(0).holder());
+    }
+
+    @Test
+    void aButtonOnAnotherGatesFrameDoesNotStealItsIndexInEitherOrder()
+    {
+        final Block shared = block(10, 64, 21);
+        final java.util.concurrent.atomic.AtomicBoolean present = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+        // The neighbour is registered first and A's button then hangs on its frame block.
+        final Stargate b = gate("b", 40);
+        b.getGateStructureBlocks().add(shared.getLocation());
+        StargateManager.registerStargate(b);
+        final Stargate a = new Stargate();
+        a.setGateName("a");
+        a.setGateDialLeverBlock(buttonOn(10, shared, present));
+        a.setGatePlayerTeleportLocation(new Location(world, 65.0, 65.0, 65.0));
+        StargateManager.registerStargate(a);
+        assertSame(b, StargateManager.getGateFromBlock(shared), "registering A does not take B's block");
+        StargateManager.removeStargate(a);
+        assertSame(b, StargateManager.getGateFromBlock(shared), "and removing A leaves it B's");
+        StargateManager.removeStargate(b);
+        assertNull(StargateManager.getGateFromBlock(shared));
+
+        // A is registered first, then the neighbour's frame is registered over the same block.
+        final Stargate a2 = new Stargate();
+        a2.setGateName("a2");
+        a2.setGateDialLeverBlock(buttonOn(10, shared, present));
+        a2.setGatePlayerTeleportLocation(new Location(world, 65.0, 65.0, 65.0));
+        StargateManager.registerStargate(a2);
+        final Stargate b2 = gate("b2", 40);
+        b2.getGateStructureBlocks().add(shared.getLocation());
+        StargateManager.registerStargate(b2);
+        StargateManager.removeStargate(a2);
+        assertSame(b2, StargateManager.getGateFromBlock(shared), "removing A never unindexes what is B's now");
     }
 }

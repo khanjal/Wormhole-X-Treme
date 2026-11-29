@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 import org.bukkit.World;
+import org.bukkit.block.BlockFace;
 
 /**
  * A short-lived memo of "no ring near this DHD block", so a builder pressing the same button
@@ -25,6 +26,8 @@ final class DhdNegativeCache
 
     private record Entry(String world, int x, int y, int z, long expires) {}
 
+    /** Misses are kept per block and per facing: a multi-cell DHD type can match one way and not another. */
+
     private static final ConcurrentHashMap<String, Entry> MISSES = new ConcurrentHashMap<>();
 
     /** Where the time comes from; a test sets it. */
@@ -32,35 +35,35 @@ final class DhdNegativeCache
 
     private DhdNegativeCache() {}
 
-    private static String key(final World w, final int x, final int y, final int z)
+    private static String key(final World w, final int x, final int y, final int z, final BlockFace facing)
     {
-        return w.getName() + ':' + x + ':' + y + ':' + z;
+        return w.getName() + ':' + x + ':' + y + ':' + z + ':' + facing;
     }
 
     /** @return true if a search from this block found nothing a moment ago and nothing nearby has changed since */
-    static boolean missed(final World world, final int x, final int y, final int z)
+    static boolean missed(final World world, final int x, final int y, final int z, final BlockFace facing)
     {
-        final Entry e = MISSES.get(key(world, x, y, z));
+        final Entry e = MISSES.get(key(world, x, y, z, facing));
         if (e == null)
         {
             return false;
         }
         if (e.expires() < clock.getAsLong())
         {
-            MISSES.remove(key(world, x, y, z));
+            MISSES.remove(key(world, x, y, z, facing));
             return false;
         }
         return true;
     }
 
     /** Remembers that a search from this block found nothing. */
-    static void remember(final World world, final int x, final int y, final int z)
+    static void remember(final World world, final int x, final int y, final int z, final BlockFace facing)
     {
         if (MISSES.size() >= MAX_ENTRIES)
         {
             MISSES.clear();
         }
-        MISSES.put(key(world, x, y, z), new Entry(world.getName(), x, y, z, clock.getAsLong() + TTL_MS));
+        MISSES.put(key(world, x, y, z, facing), new Entry(world.getName(), x, y, z, clock.getAsLong() + TTL_MS));
     }
 
     /**

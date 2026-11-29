@@ -46,7 +46,7 @@ public final class GateRefresh
         }
         // A version 3 gate is re-read by its own ring and DHD; a version 2 gate never falls through to them.
         final Stargate fresh = DhdFirstDetection.isVersion3(existing)
-            ? DhdFirstDetection.redetect(button, existing.getGateFacing() != null ? existing.getGateFacing() : facing, existing).gate()
+            ? DhdFirstDetection.redetectGate(existing, button, facing).gate()
             : redetect(button, facing);
         if (fresh == null)
         {

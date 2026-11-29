@@ -167,11 +167,13 @@ class ShapeV3GrammarTest
     }
 
     @Test
-    void anUnrecognisedSettingIsIgnoredAsItAlwaysWas()
+    void anUnknownSettingIsRefusedBecauseTheListOfSettingsIsClosed()
     {
-        final String[] lines = ring("SOMETHING_FROM_LATER=7", "REDSTONE_ACTIVATED=TRUE");
-        assertEquals(List.of(), ShapeV3Rules.problems(lines));
-        assertFalse(new RingShape(lines).isShapeRedstoneActivated(), "the DHD type owns redstone now");
+        final String[] lines = ring("SOMETHING_FROM_LATER=7");
+        assertTrue(mentions(ShapeV3Rules.problems(lines), "unknown setting", "SOMETHING_FROM_LATER="), ShapeV3Rules.problems(lines).toString());
+        final String[] ignoredOnly = ring("REDSTONE_ACTIVATED=TRUE");
+        assertEquals(List.of(), ShapeV3Rules.problems(ignoredOnly));
+        assertFalse(new RingShape(ignoredOnly).isShapeRedstoneActivated(), "the DHD type owns redstone now");
     }
 
     // ---- rules: bad ring ------------------------------------------------------------------
@@ -849,13 +851,13 @@ class ShapeV3GrammarTest
     void everyKindOfCellIsCompared()
     {
         final String[] file = {"Name=R", "Version=3", "GateShape=", "Layer#1=",
-            "[S:N][S:C][S:L#4][P][S:EM]", "[C:W#2][S:EP:L][P:W][I][S:C:L#2]", "", "Layer#2=",
+            "[S:N][S:C][S:L#3][P][S:EM]", "[C:W#2][S:EP:L][P:W][I][S:C:L#2]", "", "Layer#2=",
             "[I][I][I][I:DHD][I]", "[I][I][I][I][I]", ""};
         assertEquals(List.of(), ShapeV3Rules.problems(file));
         final RingShape ring = new RingShape(file);
         assertNull(ShapeV3Rules.modelMismatch(file, ring.getShapeLayers()));
 
-        for (final String drift : new String[] {"[S:N][S:C][S:L#4][P][S]", "[S:N][S:C][S:L#5][P][S:EM]", "[S:N][S][S:L#4][P][S:EM]"})
+        for (final String drift : new String[] {"[S:N][S:C][S:L#3][P][S]", "[S:N][S:C][S:L#4][P][S:EM]", "[S:N][S][S:L#3][P][S:EM]"})
         {
             final List<StargateShapeLayer> layers = new ArrayList<>(ring.getShapeLayers());
             layers.set(1, new StargateShapeLayer(new String[] {drift, "[C:W#2][S:EP:L][P:W][I][S:C:L#2]"}, 2, 5));
@@ -887,12 +889,112 @@ class ShapeV3GrammarTest
         }
     }
 
+    // ---- fourth review ------------------------------------------------------------------------
+
+    @Test
+    void aVeryLongRowIsARuleMessageNotAStackOverflow()
+    {
+        final String[] longRow = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]" + "[S]".repeat(3000)};
+        assertTrue(mentions(ShapeV3Rules.problems(longRow), "at most 512 cells"), ShapeV3Rules.problems(longRow).toString());
+        final String[] huge = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S]".repeat(200_000)};
+        assertFalse(ShapeV3Rules.problems(huge).isEmpty());
+        assertFalse(ShapeFileValidator.validate(longRow).isValid(), "the validator reports it rather than dying");
+        assertFalse(ShapeFileValidator.validate(huge).isValid());
+        final List<String> many = new ArrayList<>(List.of(ring()));
+        for (int n = 0; n < ShapeV3Rules.MAX_LINES; n++)
+        {
+            many.add("# filler");
+        }
+        final String[] tooLong = many.toArray(new String[0]);
+        assertTrue(mentions(ShapeV3Rules.problems(tooLong), "lines; at most"));
+        assertFalse(ShapeFileValidator.validate(tooLong).isValid());
+    }
+
+    @Test
+    void everySettingIsKnownExactAndOnceWithAValueTheLoaderWouldTakeAsWritten()
+    {
+        for (final String bad : new String[] {"STARGATE_MATERAL=OBSIDIAN", "OLD_PORTAL_MATERIAL=WATER", "XLIGHT_TICKS=7",
+            "STARGATE_MATERIAL=minecraft:stone", "STARGATE_MATERIAL=nonsense", "CHEVRON_MATERIAL=", "SOUND_SCALE=big",
+            "SOUND_SCALE=Infinity", "SOUND_SCALE=NaN", "SOUND_SCALE=0", "SOUND_SCALE=100000", "USE_COST=-1", "USE_COST=x",
+            "REDSTONE_ACTIVATED=maybe", "MATERIAL_GROUPS=", "LIGHT_TICKS=2=3", "just some words"})
+        {
+            assertFalse(ShapeV3Rules.problems(ring(bad)).isEmpty(), bad);
+        }
+        for (final String twice : new String[] {"PORTAL_MATERIAL=WATER", "STARGATE_MATERIAL=OBSIDIAN", "Type=Ring", "Version=3",
+            "SOUND_SCALE=2", "USE_COST=1", "REDSTONE_ACTIVATED=TRUE", "MATERIAL_GROUPS=a", "CHEVRON_MATERIAL=REDSTONE_LAMP"})
+        {
+            assertTrue(mentions(ShapeV3Rules.problems(ring(twice, twice)), "more than one"), twice + ShapeV3Rules.problems(ring(twice, twice)));
+        }
+        assertTrue(mentions(ShapeV3Rules.problems(dhd("LIGHT_TICKS=2")), "unknown setting"), "ring settings mean nothing in a DHD type");
+    }
+
+    @Test
+    void everyHeaderValueOfALoadedRingIsComparedWithItsFile()
+    {
+        final String[] file = ring("STARGATE_MATERIAL=OBSIDIAN", "PORTAL_MATERIAL = water;", "IRIS_MATERIAL=GLASS", "ACTIVE_MATERIAL=GLOWSTONE",
+            "SIGN_MATERIAL=OAK_SIGN", "CHEVRON_MATERIAL=REDSTONE_LAMP", "SOUND_SCALE=1.5", "USE_COST=2.5", "MATERIAL_GROUPS=standard, Atlantis",
+            "LIGHT_TICKS=4", "WOOSH_TICKS=3");
+        assertEquals(List.of(), ShapeV3Rules.problems(file));
+        final RingShape ring = new RingShape(file);
+        assertNull(ShapeV3Rules.settingsMismatch(file, ring));
+
+        final String[] other = ring("LIGHT_TICKS=5");
+        for (final String change : new String[] {"LIGHT_TICKS=5", "WOOSH_TICKS=9", "SOUND_SCALE=2", "USE_COST=9", "STARGATE_MATERIAL=STONE",
+            "MATERIAL_GROUPS=other", "CHEVRON_MATERIAL=GLOWSTONE", "IRIS_MATERIAL=STONE"})
+        {
+            final String key = change.split("=")[0];
+            final String[] drifted = java.util.Arrays.stream(file).map(l -> l.startsWith(key + "=") ? change : l).toArray(String[]::new);
+            assertNotNull(ShapeV3Rules.settingsMismatch(drifted, ring), change);
+        }
+        assertNotNull(ShapeV3Rules.settingsMismatch(other, ring), "a reader that kept settings the file does not give");
+        assertNotNull(ShapeV3Rules.settingsMismatch(ring(), ring), "and one that lost them");
+    }
+
+    @Test
+    void whatTheValidatorReportsAlsoStopsTheLoad() throws IOException
+    {
+        final String[] gap = {"Name=Gap", "Version=3", "GateShape=", "Layer#1=", "[S:EP]", "", "Layer#3=", "[I]", ""};
+        assertFalse(ShapeV3Rules.problems(gap).isEmpty(), "a hole between layers is a rule problem");
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(gap));
+        final String[] waves = {"Name=Waves", "Version=3", "GateShape=", "Layer#1=", "[S:EP:L#1][S:L#3]", ""};
+        assertFalse(ShapeV3Rules.problems(waves).isEmpty(), "light waves with a hole");
+        assertThrows(IllegalArgumentException.class, () -> new RingShape(waves));
+
+        final File rings = new File(tempDir, "gate");
+        write(rings, "Gap.shape", gap);
+        write(rings, "Waves.shape", waves);
+        write(rings, "Ok.shape", ring());
+        V3ShapeRegistry.load(rings, new File(tempDir, "dhd"));
+        assertEquals(java.util.Set.of("TestRing"), V3ShapeRegistry.getRings().keySet(), "only what the validator passes loads");
+        assertTrue(ShapeFileValidator.validate(ring()).isValid());
+        assertFalse(ShapeFileValidator.validate(gap).isValid());
+    }
+
+    @Test
+    void aByteOrderMarkDoesNotHideAVersionThreeFileAndIsARuleProblem()
+    {
+        final String[] bom = {"﻿Version=3", "Name=R", "GateShape=", "Layer#1=", "[S:EP]"};
+        assertEquals(ShapeKind.RING, ShapeHeader.read(bom).kind(), "it is read as version 3, not slipped past as legacy");
+        assertEquals("R", ShapeHeader.read(bom).name());
+        assertTrue(mentions(ShapeV3Rules.problems(bom), "byte order mark"));
+        final String[] first = ring();
+        first[0] = "﻿" + first[0];
+        assertTrue(mentions(ShapeV3Rules.problems(first), "byte order mark"));
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"﻿Version=2", "Name=A"}).kind(), "a version 2 file reads as before");
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"﻿Name=A"}).kind());
+    }
+
     @Test
     void rulesAndReadersAgreeOnManyMutatedFiles()
     {
         // Whatever is done to a clean file, either the rules name a problem and the model refuses it,
         // or the model loads AND equals the model the rules read, cell by cell.
-        final String[] pool = {"Layer#2=", "GateShape=", "Name=X", "Name==", "Name = Y", "[S: A]", "[I:DHD]", " Layer#1=", "Layer#1= ",
+        final String[] pool = {"STARGATE_MATERIAL=OBSIDIAN", "STARGATE_MATERIAL=minecraft:stone", "STARGATE_MATERAL=OBSIDIAN",
+            "PORTAL_MATERIAL=WATER", "PORTAL_MATERIAL=WATER", "OLD_PORTAL_MATERIAL=X", "XLIGHT_TICKS=7", "SOUND_SCALE=big",
+            "SOUND_SCALE=Infinity", "SOUND_SCALE=1.5", "USE_COST=2.5", "REDSTONE_ACTIVATED=maybe", "MATERIAL_GROUPS=a,b",
+            "Name=\u00dcn\u00efcode", "\u00e9 not a setting", "[S]".repeat(600), "[S:L#12:W#3]", "[I:w]", "[S:EM:N]", "[P:l#2]",
+            "IRIS_MATERIAL=GLASS", "CHEVRON_MATERIAL=REDSTONE_LAMP", "\uFEFFVersion=3", "Layer#3=", "Layer#2=", "Layer#2=",
+            "Layer#2=", "GateShape=", "Name=X", "Name==", "Name = Y", "[S: A]", "[I:DHD]", " Layer#1=", "Layer#1= ",
             "# c", "RANGE=3", "RANGE=3", "", "", "[S:A]", "[S:EP]", "[S:EP][]", "[]", "Layer#9=", "WOOSH_TICKS=2", "WOOSH_TICKS=x",
             "LIGHT_TICKS=99999999999", "LIGHT_TICKS=3", "LIGHT_TICKS=3", "SOUND_SCALE=2", "USE_COST=x", "Version=3", "Type=DHD",
             "Type=Ring", "type=DHD", "[S][S][S][S][S]", "[S][P][P][P][S", "[[S]]"};
@@ -944,7 +1046,7 @@ class ShapeV3GrammarTest
                 assertNull(ShapeV3Rules.modelMismatch(file, layers), "loaded model differs from the rules' for " + lines);
                 if (ring)
                 {
-                    assertEquals(ShapeHeader.read(file).name(), ((RingShape) shape).getShapeName(), "name for " + lines);
+                    assertNull(ShapeV3Rules.settingsMismatch(file, (RingShape) shape), "header values differ for " + lines);
                 }
             }
             else

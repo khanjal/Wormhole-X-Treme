@@ -171,6 +171,7 @@ public class StargateYamlManager
         applyNetwork(s, (String) map.getOrDefault("Network", ""));
         applyShape(s, (String) map.getOrDefault("GateShape", ""), name);
         applyDhdType(s, map.get(DHD_TYPE_KEY));
+        applyDhdFacing(s, map.get(DHD_FACING_KEY));
         s.setGateDialSpin(dialSpinFrom(map.get(DIAL_SPIN_KEY), name));
         s.setGateIrisAnimation(irisAnimationFrom(map.get(IRIS_ANIMATION_KEY), name));
         s.setGateUseCost(useCostFrom(map.get(USE_COST_KEY), name));
@@ -299,6 +300,32 @@ public class StargateYamlManager
      * does not know the key ignores it (the loader reads named keys from a map).
      */
     static final String DHD_TYPE_KEY = "DhdType";
+
+    /** The YAML key of the way the DHD's button faces; written only for a gate whose DHD was found apart from its ring. */
+    static final String DHD_FACING_KEY = "DhdFacing";
+
+    /**
+     * Sets the DHD's facing a file records; anything that is not a block face is ignored.
+     *
+     * @param s
+     *            the gate being loaded
+     * @param value
+     *            what the file holds under {@link #DHD_FACING_KEY}
+     */
+    static void applyDhdFacing(final Stargate s, final Object value)
+    {
+        if (value instanceof String name)
+        {
+            try
+            {
+                s.setDhdFacing(org.bukkit.block.BlockFace.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT)));
+            }
+            catch (final IllegalArgumentException notAFace)
+            {
+                // Left unset: the button's own block data answers instead.
+            }
+        }
+    }
 
     /**
      * Sets the DHD type a file records; an absent, empty or non-text value leaves the gate to infer it.
@@ -513,6 +540,10 @@ public class StargateYamlManager
         map.put("WorldName", s.getGateWorld() != null ? s.getGateWorld().getName() : "");
         map.put("WorldEnvironment", s.getGateWorld() != null ? s.getGateWorld().getEnvironment().toString() : "");
         map.put("GateShape", s.getGateShapeName());
+        if (s.getDhdFacing() != null)
+        {
+            map.put(DHD_FACING_KEY, s.getDhdFacing().name());
+        }
         if (s.getStoredDhdType() != null)
         {
             map.put(DHD_TYPE_KEY, s.getStoredDhdType());

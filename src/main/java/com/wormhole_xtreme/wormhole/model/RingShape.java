@@ -44,6 +44,11 @@ public class RingShape extends Stargate3DShape
         dhdLayer = layer;
         dhdPosition = position;
         ShapeV3Rules.requireModel(fileLines, getShapeLayers());
+        final String off = ShapeV3Rules.settingsMismatch(fileLines, this);
+        if (off != null)
+        {
+            throw new IllegalArgumentException("the shape read does not match its file: " + off);
+        }
     }
 
     /**

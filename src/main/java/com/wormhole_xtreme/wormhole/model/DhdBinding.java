@@ -34,7 +34,7 @@ public record DhdBinding(String type, Block holder, Block button, Block sign, Bl
      *            the clicked block
      * @return the block behind it, or null if its state cannot be read
      */
-    static Block holderOf(final Block button)
+    public static Block holderOf(final Block button)
     {
         try
         {
@@ -42,6 +42,13 @@ public record DhdBinding(String type, Block holder, Block button, Block sign, Bl
             // is wanted; an unloaded chunk gets no holder (the button itself is indexed from saved data).
             final org.bukkit.World world = button.getWorld();
             if (world != null && !world.isChunkLoaded(button.getX() >> 4, button.getZ() >> 4))
+            {
+                return null;
+            }
+            // Only what a DHD's button can be: another directional block (a chest, a furnace) that has
+            // since taken its place would give a holder that is nothing of ours.
+            final org.bukkit.Material type = button.getType();
+            if (type == null || !(com.wormhole_xtreme.wormhole.utils.MaterialUtils.isButton(type) || type == org.bukkit.Material.LEVER))
             {
                 return null;
             }
