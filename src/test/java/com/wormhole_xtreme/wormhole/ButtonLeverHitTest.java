@@ -182,4 +182,30 @@ class ButtonLeverHitTest
 
         verify(player).sendMessage(contains("No gate detected"));
     }
+
+    /** A refused builder is told once, not told they lack permission and then that nothing was detected. */
+    @Test
+    void aPlayerRefusedAtAVersionThreeClickHearsOneMessage() throws Exception
+    {
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        loadAVersionThreeRing();
+        try
+        {
+            Complete.addPendingCompletion(player, "newgate", "", "");
+            final Block button = buttonBlock();
+            final org.bukkit.block.data.Directional facing = mock(org.bukkit.block.data.Directional.class);
+            when(facing.getFacing()).thenReturn(BlockFace.NORTH);
+            when(button.getBlockData()).thenReturn(facing);
+
+            GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, button));
+
+            verify(player).sendMessage(contains("You lack the permissions"));
+            org.mockito.Mockito.verify(player, org.mockito.Mockito.never()).sendMessage(contains("No gate detected"));
+            org.mockito.Mockito.verify(player, org.mockito.Mockito.times(1)).sendMessage(org.mockito.ArgumentMatchers.anyString());
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
 }

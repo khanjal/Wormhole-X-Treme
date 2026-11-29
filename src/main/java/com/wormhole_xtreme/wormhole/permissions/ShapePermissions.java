@@ -94,7 +94,7 @@ public final class ShapePermissions
     /**
      * Whether a player may build with a DHD type: yes unless its node is set false, so a server that
      * does nothing loses nothing. A server that used to withhold {@code wormhole.build.standardsigndial}
-     * to restrict sign gates sets {@code wormhole.build.dhd.sign} false instead.
+     * to restrict sign gates sets {@code wormhole.build-dhd.sign} false instead.
      *
      * @param player
      *            who is building

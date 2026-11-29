@@ -175,7 +175,8 @@ final class ShippedShapes
                     WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
                         + " is no longer shipped, but it has been edited, so it was left as it is and keeps working.");
                 }
-                else if (backup.isFile())
+                else if (backup.isFile() && !shipped.contains(name + " "
+                    + hash(Files.readString(backup.toPath(), StandardCharsets.UTF_8))))
                 {
                     WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
                         + " is no longer shipped, but " + name + BACKUP_SUFFIX + " is already there, so it was left. "
@@ -183,7 +184,9 @@ final class ShippedShapes
                 }
                 else
                 {
-                    Files.move(file.toPath(), backup.toPath());
+                    // An .old that is a version the plugin shipped holds nothing of the user's, so it may be replaced,
+                    // as updateOne replaces one; anything else was skipped above.
+                    Files.move(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Gate shape " + name
                         + " is no longer shipped; it is kept as " + name + BACKUP_SUFFIX + ".");
                 }

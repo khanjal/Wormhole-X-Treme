@@ -367,15 +367,20 @@ class ShapePermissionsTest
         assertTrue(ShapePermissions.mayBuild(player, gate), "a group granted wormhole.build.dhd builds a shape called Dhd");
     }
 
-    /** The DHD types' nodes cannot be a shape's: a shape's word has no dash, so the prefixes never meet. */
+    /** No shape's build node is ever a DHD type's, whatever the two are called. */
     @Test
-    void theDhdTypeNodesUseAPrefixNoShapeNameCanReach()
+    void noShapeNodeIsEverADhdTypeNode()
     {
-        assertEquals("wormhole.build-dhd.sign", ShapePermissions.dhdBuildNode("Sign"));
-        for (final String name : new String[] {"build-dhd.sign", "sign", "dhd"})
+        final String[] words = {"sign", "plain", "dhd", "build-dhd.sign", "build_dhd_sign", "dhd.sign", "Sign", "wormhole.build-dhd.sign"};
+        for (final String shape : words)
         {
-            final String node = ShapePermissions.buildNode(name);
-            assertTrue(node == null || !node.startsWith("wormhole.build-dhd"), name);
+            for (final String type : words)
+            {
+                final String shapeNode = ShapePermissions.buildNode(shape);
+                final String typeNode = ShapePermissions.dhdBuildNode(type);
+                assertTrue(shapeNode == null || typeNode == null || !shapeNode.equals(typeNode), shape + " against " + type);
+            }
         }
+        assertEquals("wormhole.build-dhd.sign", ShapePermissions.dhdBuildNode("Sign"));
     }
 }
