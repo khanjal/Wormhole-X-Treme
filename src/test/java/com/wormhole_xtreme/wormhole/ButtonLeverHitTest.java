@@ -248,6 +248,34 @@ class ButtonLeverHitTest
         }
     }
 
+    /** A rate-limited press that could not have been on a version 3 DHD keeps the version 2 answer. */
+    @Test
+    void aVersionTwoBuildersMisClickIsNotToldToWaitEvenWhenRateLimited() throws Exception
+    {
+        final java.util.UUID id = java.util.UUID.randomUUID();
+        when(player.getUniqueId()).thenReturn(id);
+        when(player.isOp()).thenReturn(true);
+        when(player.hasPermission(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        loadAVersionThreePair();
+        try
+        {
+            Complete.addPendingCompletion(player, "newgate", "", "");
+            com.wormhole_xtreme.wormhole.logic.DhdIntent.arm(id);
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.rateLimitClockForTest(() -> 1_000_000L);
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.detect(id, buttonInStone(true), org.bukkit.block.BlockFace.NORTH);
+
+            GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonInStone(false)));
+
+            verify(player).sendMessage(contains("No gate detected"));
+            verify(player, never()).sendMessage(contains("Wait a moment"));
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.rateLimitClockForTest(null);
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
+
     /** A version 2 builder's mis-click, far from any frame, gets the version 2 diagnostics and no hint about version 3. */
     @Test
     void aMisClickFarFromAnyFrameKeepsTheVersionTwoAnswerEvenWithRingsLoaded() throws Exception

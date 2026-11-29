@@ -134,6 +134,8 @@ public final class StargateShapeRegistry
         {
             disabledShapes.add(key);
         }
+        // A search for a gate skips a ring that is off, so a "nothing found" remembered meanwhile no longer holds.
+        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.forgetMisses();
         return writeDisabled(new File(shapeDirectory(), DISABLED_FILE));
     }
 

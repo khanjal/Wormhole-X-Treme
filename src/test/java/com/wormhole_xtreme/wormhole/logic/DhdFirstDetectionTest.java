@@ -1132,4 +1132,61 @@ class DhdFirstDetectionTest
         assertNotNull(outcome.ambiguity(), "it says the ring could face either way");
         assertTrue(outcome.ambiguity().contains("Flat"), outcome.ambiguity());
     }
+
+    @Test
+    void aBetterRingIsNotRefusedBecauseAnotherOneFitsEitherWay() throws Exception
+    {
+        // A, the two-layer ring in front of the DHD; B, a one-layer ring farther off in whose plane (x = 2) the DHD stands,
+        // with its button facing north, along that plane: B could face east or west, and nothing says which.
+        final File rings = new File(tempDir, "gate");
+        final File dhdDir = new File(tempDir, "dhd");
+        assertTrue(rings.mkdirs() && dhdDir.mkdirs());
+        Files.write(new File(rings, "A.shape").toPath(), List.of(RING));
+        Files.write(new File(rings, "Flat.shape").toPath(), List.of(ONE_LAYER));
+        Files.write(new File(dhdDir, "Plain.shape").toPath(), List.of(PLAIN));
+        V3ShapeRegistry.load(rings, dhdDir);
+        buildRing(0, 64, 100);
+        final GateGrid east = new GateGrid(2, 64, 80, BlockFace.EAST, WorldUtils.getPerpendicularRightDirection(BlockFace.EAST));
+        for (int row = 0; row < 5; row++)
+        {
+            for (int col = 0; col < 5; col++)
+            {
+                if (row == 0 || row == 4 || col == 0 || col == 4)
+                {
+                    placed.put(key(east.x(1, col), east.y(row), east.z(1, col)), Material.OBSIDIAN);
+                }
+            }
+        }
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), "the ring that is nearer and certain wins: " + outcome.ambiguity());
+        assertEquals(BlockFace.NORTH, outcome.gate().getGateFacing(), "the gate in front of the DHD, not the one in whose plane it stands");
+    }
+
+    @Test
+    void turningARingOnOrOffForgetsTheMissesRememberedMeanwhile() throws Exception
+    {
+        load(RING, PLAIN);
+        DhdNegativeCache.remember(world, 0, 64, 0, BlockFace.NORTH);
+
+        try
+        {
+            StargateShapeRegistry.setEnabled("Ring5", false);
+        }
+        catch (final RuntimeException noShapeFolderInATest)
+        {
+            // the choice could not be saved here; the memo is cleared before that is tried
+        }
+
+        assertFalse(DhdNegativeCache.missed(world, 0, 64, 0, BlockFace.NORTH));
+        try
+        {
+            StargateShapeRegistry.setEnabled("Ring5", true);
+        }
+        catch (final RuntimeException noShapeFolderInATest)
+        {
+            // as above
+        }
+    }
 }
