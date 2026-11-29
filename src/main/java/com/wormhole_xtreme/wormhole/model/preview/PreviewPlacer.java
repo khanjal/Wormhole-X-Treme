@@ -110,45 +110,53 @@ final class PreviewPlacer
      * already in flight it is thrown once every step has run (if {@code mayThrow}). An Error from a step is never
      * caught: it propagates once the remaining steps have run, so it is never swallowed for a later exception.
      */
-    private static void takeBack(final List<Runnable> undo, final RuntimeException inFlight, final boolean mayThrow)
+    static void takeBack(final List<Runnable> undo, final RuntimeException inFlight, final boolean mayThrow)
     {
         if (undo == null)
         {
             return;
         }
         final RuntimeException[] failure = {inFlight};
-        runFrom(undo, undo.size() - 1, failure);
+        runSteps(undo, undo.size() - 1, failure);
         if (mayThrow && failure[0] != inFlight)
         {
             throw failure[0];
         }
     }
 
-    /** Runs the step at an index, then (in a finally, so an Error cannot skip them) every step before it. */
-    private static void runFrom(final List<Runnable> undo, final int index, final RuntimeException[] failure)
+    /**
+     * Runs the steps from an index down to the first, in a loop. Only when a step throws an Error, which is not
+     * caught, does the {@code finally} run the steps still to come, one level deeper for each such Error.
+     */
+    private static void runSteps(final List<Runnable> undo, final int from, final RuntimeException[] failure)
     {
-        if (index < 0)
+        for (int i = from; i >= 0; i--)
         {
-            return;
-        }
-        try
-        {
-            undo.get(index).run();
-        }
-        catch (final RuntimeException failed)
-        {
-            if (failure[0] == null)
+            boolean stepEnded = false;
+            try
             {
-                failure[0] = failed;
+                undo.get(i).run();
+                stepEnded = true;
             }
-            else if (failure[0] != failed)
+            catch (final RuntimeException failed)
             {
-                failure[0].addSuppressed(failed);
+                stepEnded = true;
+                if (failure[0] == null)
+                {
+                    failure[0] = failed;
+                }
+                else if (failure[0] != failed)
+                {
+                    failure[0].addSuppressed(failed);
+                }
             }
-        }
-        finally
-        {
-            runFrom(undo, index - 1, failure);
+            finally
+            {
+                if (!stepEnded)
+                {
+                    runSteps(undo, i - 1, failure);
+                }
+            }
         }
     }
 

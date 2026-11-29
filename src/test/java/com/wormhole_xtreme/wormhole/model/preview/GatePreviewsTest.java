@@ -5692,6 +5692,34 @@ class GatePreviewsTest
             "only the block whose own step failed is left: " + standing);
     }
 
+    /** A great many undo steps are run by a loop, not a recursion that could overflow the stack with blocks still standing. */
+    @Test
+    void aGreatManyUndoStepsAreAllRunWithoutDeepRecursion()
+    {
+        final int steps = 200_000;
+        final int[] ran = {0};
+        final List<Runnable> undo = new ArrayList<>();
+        for (int i = 0; i < steps; i++)
+        {
+            final int n = i;
+            undo.add(() ->
+            {
+                ran[0]++;
+                if (n == 1_000 || n == 150_000)
+                {
+                    throw new IllegalStateException("step " + n);
+                }
+            });
+        }
+
+        final IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> PreviewPlacer.takeBack(undo, null, true));
+
+        assertEquals(steps, ran[0], "every step ran");
+        assertEquals("step 150000", thrown.getMessage(), "the first failure (steps run last first) is the one thrown");
+        assertEquals(1, thrown.getSuppressed().length);
+    }
+
     /** An Error from an undo step is not swallowed, and the steps after it still run. */
     @Test
     void anErrorFromAnUndoStepStillPropagatesAfterTheOtherStepsRun() throws Exception
