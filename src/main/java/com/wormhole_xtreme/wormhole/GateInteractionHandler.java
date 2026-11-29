@@ -323,6 +323,11 @@ public final class GateInteractionHandler
             return new Version3(null, true);
         }
         final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(player.getUniqueId(), clickedBlock, facing);
+        if (outcome == DhdFirstDetection.Outcome.WAIT)
+        {
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.design.dhd-wait")));
+            return new Version3(null, true);
+        }
         if (outcome.ambiguity() != null)
         {
             player.sendMessage(ChatText.error(outcome.ambiguity()));

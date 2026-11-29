@@ -1055,4 +1055,81 @@ class DhdFirstDetectionTest
 
         assertTrue(DhdFirstDetection.mightBeDhd(dhdAt(2, 64, 98), BlockFace.NORTH), "the hint sees the ring's own material");
     }
+
+    @Test
+    void aChangeBeyondTheCachesOwnSpanStillClearsAMissWhenALoadedRingReachesThatFar() throws Exception
+    {
+        final StringBuilder row = new StringBuilder();
+        for (int i = 0; i < 60; i++)
+        {
+            row.append(i == 30 ? "[S:EP]" : "[S]");
+        }
+        load(new String[] {"Name=Wide", "Version=3", "GateShape=", "", "Layer#1=", row.toString(), ""}, PLAIN);
+        DhdNegativeCache.remember(world, 0, 64, 0, BlockFace.NORTH);
+
+        DhdFirstDetection.blockChanged(world, DhdNegativeCache.SPAN + 6, 64, 0);
+
+        assertFalse(DhdNegativeCache.missed(world, 0, 64, 0, BlockFace.NORTH), "a ring this wide can have been finished that far away");
+    }
+
+    @Test
+    void aSearchThatDoesTooMuchCheapWorkSaysSoAndIsNotRememberedAsAMiss() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+        final int before = DhdFirstDetection.maxWork;
+        DhdFirstDetection.maxWork = 5;
+        try
+        {
+            final DhdFirstDetection.Outcome cut = DhdFirstDetection.detect(button, BlockFace.NORTH, false);
+            assertNull(cut.gate());
+            assertNotNull(cut.ambiguity(), "the player is told why nothing was found");
+        }
+        finally
+        {
+            DhdFirstDetection.maxWork = before;
+        }
+
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "and the next click searches again");
+    }
+
+    private static final String[] ONE_LAYER = {
+        "Name=Flat", "Version=3", "GateShape=", "",
+        "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""};
+
+    @Test
+    void aDhdInTheRingsOwnPlaneGivesTheRingTheFacingItsButtonHas() throws Exception
+    {
+        load(ONE_LAYER, PLAIN);
+        buildRing(0, 64, 100);
+        placed.put(key(7, 64, 100), Material.STONE);   // beside the ring, in its plane
+
+        final DhdFirstDetection.Outcome south = DhdFirstDetection.detect(blockAt(7, 64, 101), BlockFace.SOUTH, false);
+        assertNotNull(south.gate(), String.valueOf(south.ambiguity()));
+        assertEquals(BlockFace.SOUTH, south.gate().getGateFacing());
+        for (final Stargate s : new ArrayList<>(StargateManager.getAllGates()))
+        {
+            StargateManager.removeStargate(s);
+        }
+        DhdNegativeCache.clear();
+
+        final DhdFirstDetection.Outcome north = DhdFirstDetection.detect(blockAt(7, 64, 99), BlockFace.NORTH, false);
+        assertNotNull(north.gate(), String.valueOf(north.ambiguity()));
+        assertEquals(BlockFace.NORTH, north.gate().getGateFacing());
+    }
+
+    @Test
+    void aDhdInTheRingsPlaneWithItsButtonFacingAlongThePlaneIsReportedAsUndecided() throws Exception
+    {
+        load(ONE_LAYER, PLAIN);
+        buildRing(0, 64, 100);
+        placed.put(key(7, 64, 100), Material.STONE);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(blockAt(8, 64, 100), BlockFace.EAST, false);
+
+        assertNull(outcome.gate());
+        assertNotNull(outcome.ambiguity(), "it says the ring could face either way");
+        assertTrue(outcome.ambiguity().contains("Flat"), outcome.ambiguity());
+    }
 }
