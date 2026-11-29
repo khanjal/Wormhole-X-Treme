@@ -476,7 +476,7 @@ class GateSerializerTest
     void aVersion8RecordThatIsNeitherLayoutFailsAsItAlwaysDid()
     {
         final World w = mockWorld();
-        final byte[] truncated = new byte[] {8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        final byte[] truncated = {8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
 
         Assertions.assertThrows(java.nio.BufferUnderflowException.class,
             () -> GateSerializer.parseVersionedData(truncated, w, "garbage", null));
