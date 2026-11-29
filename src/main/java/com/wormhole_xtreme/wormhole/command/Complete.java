@@ -43,6 +43,7 @@ public class Complete implements CommandExecutor, TabCompleter
     public static void addPendingCompletion(final Player p, final String name, final String idc, final String network)
     {
         pendingCompletions.put(p, new String[] { name, idc, network });
+        com.wormhole_xtreme.wormhole.logic.DhdIntent.arm(p.getUniqueId());
     }
 
     public static String[] getPendingCompletion(final Player p)
@@ -53,6 +54,7 @@ public class Complete implements CommandExecutor, TabCompleter
     public static void removePendingCompletion(final Player p)
     {
         pendingCompletions.remove(p);
+        com.wormhole_xtreme.wormhole.logic.DhdIntent.clear(p.getUniqueId());
     }
 
     /** What {@code /wormhole complete} takes. */

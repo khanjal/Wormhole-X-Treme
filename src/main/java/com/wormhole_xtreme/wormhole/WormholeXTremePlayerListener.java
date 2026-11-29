@@ -261,6 +261,7 @@ class WormholeXTremePlayerListener implements Listener
     public void onPlayerQuit(final PlayerQuitEvent event)
     {
         PortalPresence.forgetFlight(event.getPlayer().getUniqueId());
+        com.wormhole_xtreme.wormhole.logic.DhdIntent.clear(event.getPlayer().getUniqueId());
         GateWalkThrough.forget(event.getPlayer().getUniqueId());
         recentIrisRedraws.remove(event.getPlayer().getUniqueId());
         // A client that has gone takes its drawings with it, and the next one to log in on
@@ -314,6 +315,7 @@ class WormholeXTremePlayerListener implements Listener
     {
         // Their client has the new world's chunks, so what was swept for them in the old one no longer applies.
         StargateManager.forgetSweptLayers(event.getPlayer().getUniqueId());
+        com.wormhole_xtreme.wormhole.logic.DhdIntent.clear(event.getPlayer().getUniqueId());
         PortalPresence.refreshPortalVisualsFor(event.getPlayer());
         GatePreviews.forget(event.getPlayer().getUniqueId());
     }
