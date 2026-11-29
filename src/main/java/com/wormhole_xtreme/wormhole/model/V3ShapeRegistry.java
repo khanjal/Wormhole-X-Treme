@@ -44,12 +44,13 @@ public final class V3ShapeRegistry
     public record Snapshot(Map<String, RingShape> rings, Map<String, DhdShape> dhds) {}
 
     /** Swapped in one assignment, so a reader never sees rings from one load and DHD types from another. */
-    private static volatile Snapshot current = new Snapshot(Map.of(), Map.of());
+    private static final java.util.concurrent.atomic.AtomicReference<Snapshot> CURRENT =
+        new java.util.concurrent.atomic.AtomicReference<>(new Snapshot(Map.of(), Map.of()));
 
     /** @return everything loaded, as one consistent pair */
     public static Snapshot snapshot()
     {
-        return current;
+        return CURRENT.get();
     }
 
     private V3ShapeRegistry() {}
@@ -57,19 +58,19 @@ public final class V3ShapeRegistry
     /** @return the loaded rings by name; read-only */
     public static Map<String, RingShape> getRings()
     {
-        return current.rings();
+        return CURRENT.get().rings();
     }
 
     /** @return the loaded DHD types by name; read-only */
     public static Map<String, DhdShape> getDhds()
     {
-        return current.dhds();
+        return CURRENT.get().dhds();
     }
 
     /** Forgets everything loaded. */
     public static void clear()
     {
-        current = new Snapshot(Map.of(), Map.of());
+        CURRENT.set(new Snapshot(Map.of(), Map.of()));
     }
 
     /** Reloads from the server's own {@code shapes/gate/} and {@code shapes/dhd/}. */
@@ -98,7 +99,7 @@ public final class V3ShapeRegistry
         {
             loadDhd(file, newDhds);
         }
-        current = new Snapshot(Collections.unmodifiableMap(newRings), Collections.unmodifiableMap(newDhds));
+        CURRENT.set(new Snapshot(Collections.unmodifiableMap(newRings), Collections.unmodifiableMap(newDhds)));
     }
 
     private static File[] shapeFilesIn(final File directory)
