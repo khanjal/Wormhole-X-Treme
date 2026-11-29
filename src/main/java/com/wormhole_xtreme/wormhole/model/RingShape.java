@@ -43,15 +43,7 @@ public class RingShape extends Stargate3DShape
         }
         dhdLayer = layer;
         dhdPosition = position;
-        final java.util.Map<String, Integer> found = new java.util.LinkedHashMap<>();
-        found.put("DHD", layer >= 0 ? 1 : 0);
-        found.put("EP", getShapeEnterPosition().length == 3 ? 1 : 0);
-        int layers = 0;
-        for (final StargateShapeLayer l : getShapeLayers())
-        {
-            layers += l == null ? 0 : 1;
-        }
-        ShapeV3Rules.requireMatches(fileLines, layers, found);
+        ShapeV3Rules.requireModel(fileLines, getShapeLayers());
     }
 
     /**

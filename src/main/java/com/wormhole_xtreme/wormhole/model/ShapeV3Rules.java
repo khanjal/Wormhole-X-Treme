@@ -30,7 +30,11 @@ public final class ShapeV3Rules
     /** The highest {@code Layer#N} a version 3 file may use (a proposal; the deepest shipped shape has 15). */
     public static final int MAX_LAYER = 32;
 
-    private static final Pattern CELL = Pattern.compile("\\[(.+?)\\]");
+    /** One cell: brackets round something, and nothing nested; the legacy readers' two patterns agree on it. */
+    private static final Pattern CELL = Pattern.compile("\\[([^\\[\\]]+)\\]");
+
+    /** A whole row: cells and nothing else, not even a trailing space. */
+    private static final Pattern ROW = Pattern.compile("(?:\\[[^\\[\\]]+\\])+");
     private static final Pattern LAYER_HEADER = Pattern.compile("Layer#(\\d+)=");
 
     /** Markers that belong to the DHD, and so may not appear in a ring. */
@@ -69,58 +73,185 @@ public final class ShapeV3Rules
             : problems(fileLines, header);
     }
 
-    /**
-     * What a clean file says it holds, as the rules counted it: the number of layers and how many
-     * cells carry each marker. The models compare what they loaded with this, so a reader that
-     * drifts from the rules becomes a rule-style error instead of a shape with a hole in it.
-     *
-     * @param layers
-     *            how many {@code Layer#N=} blocks
-     * @param markers
-     *            cells per marker, upper-cased, wave numbers dropped
-     */
-    record Expected(int layers, Map<String, Integer> markers)
+    /** One cell of one layer, ordered the way the file is read. */
+    record CellKey(int layer, int row, int col) implements Comparable<CellKey>
     {
-        int count(final String marker)
+        @Override
+        public int compareTo(final CellKey o)
         {
-            return markers.getOrDefault(marker, 0);
+            return layer != o.layer ? Integer.compare(layer, o.layer)
+                : row != o.row ? Integer.compare(row, o.row) : Integer.compare(col, o.col);
+        }
+
+        String where()
+        {
+            return "Layer#" + layer + " row " + (row + 1) + ", cell " + (col + 1);
         }
     }
 
-    /** @return what the rules counted in a file (call on a file that passed them) */
+    /**
+     * The whole model a clean file describes, as the rules read it: every layer's rows, the grid
+     * width, and each cell's markers. The models compare what they loaded with this, cell by cell, so
+     * a reader that drifts from the rules becomes a rule-style error naming the first cell that differs
+     * instead of a shape with a hole in it.
+     *
+     * @param rows
+     *            rows in each layer, by layer number
+     * @param width
+     *            cells in each row
+     * @param cells
+     *            the markers of every cell that has any, in canonical form ({@code S}, {@code EP},
+     *            {@code L#2}, ...; {@code I} is nothing)
+     */
+    record Expected(Map<Integer, Integer> rows, int width, Map<CellKey, Set<String>> cells) {}
+
+    /**
+     * What the rules read in a file.
+     *
+     * @param fileLines
+     *            the file; meant for one that passed the rules
+     * @return its model
+     */
     static Expected expected(final String[] fileLines)
     {
         final Scan scan = scan(fileLines, new ArrayList<>());
-        return new Expected(scan.layerRows.size(), scan.counts);
+        final Map<Integer, Integer> rows = new LinkedHashMap<>();
+        scan.layerRows.forEach((name, count) -> rows.put(Integer.valueOf(name.substring("Layer#".length())), count));
+        return new Expected(rows, scan.width, scan.cells);
     }
 
     /**
-     * Turns a mismatch between a loaded shape and {@link #expected} into the exception a rule would give.
-     *
-     * @param loaded
-     *            what the model found, marker by upper-cased name
-     * @param layers
-     *            how many layers the model holds
+     * Where a test can stand between the loaded layers and the check, to prove the check is what
+     * catches a reader that drifts. Identity in production.
      */
-    static void requireMatches(final String[] fileLines, final int layers, final Map<String, Integer> loaded)
+    static java.util.function.UnaryOperator<List<StargateShapeLayer>> loadedView = layers -> layers;
+
+    /**
+     * Compares the layers a model loaded with the file's model, cell by cell.
+     *
+     * @param fileLines
+     *            the file, which passed the rules
+     * @param layers
+     *            what the model loaded, by layer number with null for an unused number
+     * @throws IllegalArgumentException
+     *             naming the first cell that differs, or the first layer that is missing or extra
+     */
+    static void requireModel(final String[] fileLines, final List<StargateShapeLayer> layers)
+    {
+        final String off = modelMismatch(fileLines, loadedView.apply(layers));
+        if (off != null)
+        {
+            throw new IllegalArgumentException("the shape read does not match its file: " + off);
+        }
+    }
+
+    /** @return null if the layers are exactly the file's model, else what differs first */
+    static String modelMismatch(final String[] fileLines, final List<StargateShapeLayer> layers)
     {
         final Expected expected = expected(fileLines);
-        final List<String> off = new ArrayList<>();
-        if (expected.layers() != layers)
+        final Map<CellKey, Set<String>> loaded = new java.util.TreeMap<>();
+        for (int layerIdx = 0; layerIdx < layers.size(); layerIdx++)
         {
-            off.add("the file has " + expected.layers() + " layers, the reader found " + layers);
-        }
-        for (final Map.Entry<String, Integer> e : loaded.entrySet())
-        {
-            if (expected.count(e.getKey()) != e.getValue())
+            final StargateShapeLayer layer = layers.get(layerIdx);
+            if (layer == null)
             {
-                off.add(e.getKey() + ": the file has " + expected.count(e.getKey()) + ", the reader found " + e.getValue());
+                continue;
+            }
+            final Integer rows = expected.rows().get(layerIdx);
+            if (rows == null)
+            {
+                return "Layer#" + layerIdx + " was loaded but the file has no such layer";
+            }
+            loadedCells(layer, layerIdx, rows, expected.width(), loaded);
+        }
+        for (final Integer number : expected.rows().keySet())
+        {
+            if (number >= layers.size() || layers.get(number) == null)
+            {
+                return "Layer#" + number + " is in the file but was not loaded";
             }
         }
-        if (!off.isEmpty())
+        final java.util.TreeSet<CellKey> keys = new java.util.TreeSet<>(expected.cells().keySet());
+        keys.addAll(loaded.keySet());
+        for (final CellKey key : keys)
         {
-            throw new IllegalArgumentException("the shape read does not match its file (" + String.join("; ", off) + ")");
+            final Set<String> want = new java.util.TreeSet<>(expected.cells().getOrDefault(key, Set.of()));
+            final Set<String> got = new java.util.TreeSet<>(loaded.getOrDefault(key, Set.of()));
+            if (!want.equals(got))
+            {
+                return key.where() + ": the file says " + want + ", the reader found " + got;
+            }
         }
+        return null;
+    }
+
+    /** Reads a loaded layer back into cells: its row is the grid's height less one less its y, as the parser put it. */
+    private static void loadedCells(final StargateShapeLayer layer, final int layerIdx, final int rows, final int width,
+        final Map<CellKey, Set<String>> into)
+    {
+        final Set<String> lenient = new HashSet<>();
+        for (final Integer[] p : layer.getLayerLenientChevronPositions())
+        {
+            lenient.add(p[1] + "," + p[2]);
+        }
+        for (final Integer[] p : layer.getLayerBlockPositions())
+        {
+            put(into, layerIdx, rows, width, p[1], p[2], "S");
+        }
+        for (final Integer[] p : layer.getLayerChevronPositions())
+        {
+            put(into, layerIdx, rows, width, p[1], p[2], "C");
+            if (lenient.contains(p[1] + "," + p[2]))
+            {
+                put(into, layerIdx, rows, width, p[1], p[2], "S");
+            }
+        }
+        for (final Integer[] p : layer.getLayerPortalPositions())
+        {
+            put(into, layerIdx, rows, width, p[1], p[2], "P");
+        }
+        single(into, layerIdx, rows, width, layer.getLayerNameSignPosition(), "N");
+        single(into, layerIdx, rows, width, layer.getLayerPlayerExitPosition(), "EP");
+        single(into, layerIdx, rows, width, layer.getLayerMinecartExitPosition(), "EM");
+        single(into, layerIdx, rows, width, layer.getLayerActivationPosition(), "A");
+        single(into, layerIdx, rows, width, layer.getLayerDialSignPosition(), "D");
+        single(into, layerIdx, rows, width, layer.getLayerIrisActivationPosition(), "IA");
+        single(into, layerIdx, rows, width, layer.getLayerRedstoneGateActivatedPosition(), "RA");
+        single(into, layerIdx, rows, width, layer.getLayerRedstoneDialActivationPosition(), "RD");
+        single(into, layerIdx, rows, width, layer.getLayerRedstoneSignActivationPosition(), "RS");
+        single(into, layerIdx, rows, width, layer.getLayerDhdPosition(), "DHD");
+        waves(into, layerIdx, rows, width, layer.getLayerLightPositions(), "L");
+        waves(into, layerIdx, rows, width, layer.getLayerWooshPositions(), "W");
+    }
+
+    private static void waves(final Map<CellKey, Set<String>> into, final int layerIdx, final int rows, final int width,
+        final List<List<Integer[]>> waves, final String letter)
+    {
+        for (int order = 0; order < waves.size(); order++)
+        {
+            if (waves.get(order) != null)
+            {
+                for (final Integer[] p : waves.get(order))
+                {
+                    put(into, layerIdx, rows, width, p[1], p[2], letter + "#" + order);
+                }
+            }
+        }
+    }
+
+    private static void single(final Map<CellKey, Set<String>> into, final int layerIdx, final int rows, final int width,
+        final int[] pos, final String token)
+    {
+        if (pos != null && pos.length == 3)
+        {
+            put(into, layerIdx, rows, width, pos[1], pos[2], token);
+        }
+    }
+
+    private static void put(final Map<CellKey, Set<String>> into, final int layerIdx, final int rows, final int width,
+        final int y, final int z, final String token)
+    {
+        into.computeIfAbsent(new CellKey(layerIdx, rows - 1 - y, width - 1 - z), k -> new java.util.TreeSet<>()).add(token);
     }
 
     /**
@@ -157,6 +288,7 @@ public final class ShapeV3Rules
         }
         checkKeyCase(fileLines, problems);
         checkNameLines(fileLines, problems);
+        checkSettings(fileLines, problems);
         final Scan scan = scan(fileLines, problems);
         if (scan.layerRows.isEmpty())
         {
@@ -184,6 +316,10 @@ public final class ShapeV3Rules
         final Map<String, Integer> counts = new LinkedHashMap<>();
         /** Where a cell breaks a rule about sharing. */
         final List<String> sharing = new ArrayList<>();
+        /** Every cell's markers in canonical form, as the reader should find them. */
+        final Map<CellKey, Set<String>> cells = new LinkedHashMap<>();
+        /** Cells in a row (the first row's count, which the legacy reader takes for them all). */
+        int width = -1;
 
         int count(final String marker)
         {
@@ -199,6 +335,7 @@ public final class ShapeV3Rules
         boolean open = false;
         int row = 0;
         int width = -1;
+        int layerNo = -1;
         int firstLayerRows = -1;
         for (int n = 0; n < fileLines.length; n++)
         {
@@ -210,7 +347,16 @@ public final class ShapeV3Rules
                 if (open)
                 {
                     row++;
-                    width = scanRow(scan, line, layer + " row " + row, width, problems);
+                    if (ROW.matcher(raw).matches())
+                    {
+                        width = scanRow(scan, raw, layer + " row " + row, width, layerNo, row - 1, problems);
+                        scan.width = width;
+                    }
+                    else
+                    {
+                        problems.add(at + ": " + layer + " row " + row + " is not a row of cells: each cell is [markers] "
+                            + "with something inside, with nothing else on the line");
+                    }
                 }
                 else
                 {
@@ -235,10 +381,11 @@ public final class ShapeV3Rules
                     }
                     firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
                 }
-                final Matcher header = LAYER_HEADER.matcher(line);
+                final Matcher header = LAYER_HEADER.matcher(raw);
                 if (header.matches())
                 {
                     layer = "Layer#" + header.group(1);
+                    layerNo = headerNumber(header.group(1));
                     checkLayerNumber(header.group(1), numbers, at, problems);
                     open = true;
                     row = 0;
@@ -276,6 +423,19 @@ public final class ShapeV3Rules
     /** The legacy layer reader steps over the line that ends a layer, so that line has to say nothing. */
     private static final String LINE_AFTER_ROWS =
         "the line after a layer's last row must be blank (the reader skips it, and what it says is lost)";
+
+    /** A layer's number, or -1 if it does not fit (which {@link #checkLayerNumber} reports). */
+    private static int headerNumber(final String digits)
+    {
+        try
+        {
+            return Integer.parseInt(digits);
+        }
+        catch (final NumberFormatException e)
+        {
+            return -1;
+        }
+    }
 
     private static void checkLayerNumber(final String digits, final Set<Integer> numbers, final String at,
         final List<String> problems)
@@ -340,6 +500,14 @@ public final class ShapeV3Rules
             {
                 names++;
             }
+            if (raw.contains("Name=") && raw.split("=").length < 2)
+            {
+                problems.add("\"" + raw.trim() + "\" gives no name (the legacy reader takes the text after the first =)");
+            }
+            if (Stargate3DShape.normaliseSetting(raw).startsWith("Name="))
+            {
+                continue;
+            }
             else if (raw.contains("Name="))
             {
                 problems.add("\"" + raw.trim() + "\" contains Name= but is not the Name= line");
@@ -348,6 +516,64 @@ public final class ShapeV3Rules
         if (names > 1)
         {
             problems.add("more than one Name= line (found " + names + ")");
+        }
+    }
+
+    /** The most ticks a {@code LIGHT_TICKS=} or {@code WOOSH_TICKS=} may be (a proposal: about 83 minutes). */
+    public static final int MAX_TICKS = 100_000;
+
+    /** Settings that may appear once: a repeat is refused, not resolved by which line comes last or first. */
+    private static final List<String> ONCE = List.of("RANGE", "LIGHT_TICKS", "WOOSH_TICKS", "SOUND_SCALE", "USE_COST",
+        "REDSTONE_ACTIVATED", "MATERIAL_GROUPS");
+
+    /**
+     * Numeric settings must be numbers (the legacy reader throws on {@code WOOSH_TICKS=x}), within a sane
+     * range, and no setting may be given twice.
+     */
+    private static void checkSettings(final String[] fileLines, final List<String> problems)
+    {
+        final Map<String, Integer> seen = new LinkedHashMap<>();
+        for (final String raw : fileLines)
+        {
+            if (raw.startsWith("#") || raw.trim().startsWith("[") || raw.startsWith("Layer"))
+            {
+                continue;
+            }
+            final String setting = Stargate3DShape.normaliseSetting(raw);
+            for (final String key : ONCE)
+            {
+                if (setting.startsWith(key + "="))
+                {
+                    seen.merge(key, 1, Integer::sum);
+                }
+            }
+            for (final String key : List.of("LIGHT_TICKS", "WOOSH_TICKS"))
+            {
+                if (setting.contains(key + "=") && setting.split("=").length > 1 && parseTicks(setting.split("=")[1]) < 0)
+                {
+                    problems.add(key + "= must be a whole number from 0 to " + MAX_TICKS + ", not \"" + setting.split("=")[1] + "\"");
+                }
+            }
+        }
+        seen.forEach((key, count) ->
+        {
+            if (count > 1)
+            {
+                problems.add("more than one " + key + "= line (found " + count + ")");
+            }
+        });
+    }
+
+    private static int parseTicks(final String text)
+    {
+        try
+        {
+            final int ticks = Integer.parseInt(text.trim());
+            return ticks >= 0 && ticks <= MAX_TICKS ? ticks : -1;
+        }
+        catch (final NumberFormatException e)
+        {
+            return -1;
         }
     }
 
@@ -401,7 +627,7 @@ public final class ShapeV3Rules
     }
 
     private static int scanRow(final Scan scan, final String line, final String where, final int width,
-        final List<String> problems)
+        final int layerNo, final int rowIndex, final List<String> problems)
     {
         final Matcher cells = CELL.matcher(line);
         int count = 0;
@@ -414,6 +640,11 @@ public final class ShapeV3Rules
                 scan.counts.merge(marker, 1, Integer::sum);
             }
             checkSharing(markers, where + ", cell " + count, scan.sharing);
+            final Set<String> tokens = tokensOf(cells.group(1));
+            if (!tokens.isEmpty())
+            {
+                scan.cells.put(new CellKey(layerNo, rowIndex, count - 1), tokens);
+            }
         }
         if (width >= 0 && count != width)
         {
@@ -421,6 +652,29 @@ public final class ShapeV3Rules
             return width;
         }
         return count;
+    }
+
+    /**
+     * A cell's markers in the form a loaded layer reports them: upper-cased, a wave as {@code L#n} with
+     * its number (1 if none), {@code I} dropped. A token that is not a marker is left out; it is reported
+     * elsewhere.
+     */
+    private static Set<String> tokensOf(final String cell)
+    {
+        final Set<String> tokens = new java.util.TreeSet<>();
+        for (final String mod : cell.split(":"))
+        {
+            if (WAVE.matcher(mod).matches())
+            {
+                final String letter = mod.substring(0, 1).toUpperCase(Locale.ROOT);
+                tokens.add(letter + "#" + (mod.contains("#") ? Integer.parseInt(mod.split("#")[1]) : 1));
+            }
+            else if (KNOWN_MARKERS.contains(mod.toUpperCase(Locale.ROOT)) && !"I".equalsIgnoreCase(mod))
+            {
+                tokens.add(mod.toUpperCase(Locale.ROOT));
+            }
+        }
+        return tokens;
     }
 
     /** The markers a cell may carry; anything else is refused in version 3 rather than silently ignored. */
