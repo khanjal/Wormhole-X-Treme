@@ -48,6 +48,7 @@ class DhdBindingTest
         PluginTestSupport.install(mock(WormholeXTreme.class));
         world = mock(World.class);
         when(world.getName()).thenReturn("gw");
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(call -> block(call.getArgument(0), call.getArgument(1), call.getArgument(2)));
         server = mock(Server.class);
         when(server.getWorld(anyString())).thenReturn(world);
@@ -209,5 +210,86 @@ class DhdBindingTest
         assertEquals(DhdTypes.PLAIN, s.getDhdType());
         StargateYamlManager.applyDhdType(s, " Sign ");
         assertEquals("Sign", s.getDhdType());
+    }
+
+    // ---- first review -----------------------------------------------------------------------
+
+    /** A button whose block data says it hangs on {@code holder}, until {@link #pop} is called. */
+    private Block buttonOn(final int x, final Block holder, final java.util.concurrent.atomic.AtomicBoolean present)
+    {
+        final Block b = block(x, 64, 20);
+        final org.bukkit.block.data.Directional data = mock(org.bukkit.block.data.Directional.class);
+        when(data.getFacing()).thenReturn(BlockFace.NORTH);
+        when(b.getBlockData()).thenAnswer(call -> present.get() ? data : null);
+        when(b.getRelative(BlockFace.SOUTH)).thenReturn(holder);
+        return b;
+    }
+
+    @Test
+    void aGateRemovedAfterItsButtonWentIsStillFullyUnindexed()
+    {
+        final Block holder = block(10, 64, 21);
+        final java.util.concurrent.atomic.AtomicBoolean present = new java.util.concurrent.atomic.AtomicBoolean(true);
+        final Stargate s = new Stargate();
+        s.setGateName("popped");
+        s.setGateDialLeverBlock(buttonOn(10, holder, present));
+        s.setGatePlayerTeleportLocation(new Location(world, 65.0, 65.0, 65.0));
+        StargateManager.registerStargate(s);
+        assertSame(s, StargateManager.getGateFromBlock(holder), "the holder is indexed while the button is there");
+
+        present.set(false);   // popped, WorldEdit, anything: the block data can no longer be read
+        StargateManager.removeStargate(s);
+
+        assertNull(StargateManager.getGateFromBlock(holder), "what was indexed is what is released, not what is derived now");
+    }
+
+    @Test
+    void removingAGateNeverReleasesABlockAnotherGateHolds()
+    {
+        final Block holder = block(10, 64, 21);
+        final java.util.concurrent.atomic.AtomicBoolean present = new java.util.concurrent.atomic.AtomicBoolean(true);
+        final Stargate a = new Stargate();
+        a.setGateName("a");
+        a.setGateDialLeverBlock(buttonOn(10, holder, present));
+        a.setGatePlayerTeleportLocation(new Location(world, 65.0, 65.0, 65.0));
+        StargateManager.registerStargate(a);
+        final Stargate b = gate("b", 40);
+        b.setGateIrisLeverBlock(holder);
+        StargateManager.registerStargate(b);   // now the block is b's
+
+        StargateManager.removeStargate(a);
+
+        assertSame(b, StargateManager.getGateFromBlock(holder));
+    }
+
+    @Test
+    void indexingAGateReadsNoBlockDataOfAnUnloadedChunk()
+    {
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(false);
+        final Block button = block(10, 64, 20);
+        final Stargate s = new Stargate();
+        s.setGateName("cold");
+        s.setGateDialLeverBlock(button);
+        s.setGatePlayerTeleportLocation(new Location(world, 65.0, 65.0, 65.0));
+
+        StargateManager.registerStargate(s);
+
+        org.mockito.Mockito.verify(button, org.mockito.Mockito.never()).getBlockData();
+        assertSame(s, StargateManager.getGateFromBlock(button), "the button is still indexed, from saved data");
+    }
+
+    @Test
+    void anInferredTypeIsNotFrozenIntoTheFile() throws Exception
+    {
+        final Stargate s = gate("later", 10);
+        StargateYamlManager.saveStargate(s, gatesDir());
+        final String yaml = Files.readString(new File(gatesDir(), "later.yml").toPath(), StandardCharsets.UTF_8);
+        assertFalse(yaml.contains("DhdType"), "nothing set it, so nothing is written: " + yaml);
+
+        StargateYamlManager.loadStargates(server, gatesDir());
+        final Stargate loaded = StargateManager.getStargate("later");
+        assertEquals(DhdTypes.PLAIN, loaded.getDhdType());
+        loaded.setGateSignPowered(true);   // a sign hung later, as regen does
+        assertEquals(DhdTypes.SIGN, loaded.getDhdType(), "still inferred, so it follows the sign");
     }
 }

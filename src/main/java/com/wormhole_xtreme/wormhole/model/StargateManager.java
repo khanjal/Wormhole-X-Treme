@@ -212,7 +212,9 @@ public class StargateManager
             indexBlockLocation(b, s);
         }
         // The DHD's own blocks, held apart from the frame (plan #46, piece 2).
-        for (final Location b : s.getDhdBlocks())
+        final java.util.Set<Location> dhdBlocks = s.getDhdBlocks();
+        s.setIndexedDhdBlocks(dhdBlocks);
+        for (final Location b : dhdBlocks)
         {
             indexBlockLocation(b, s);
         }
@@ -1431,9 +1433,13 @@ public class StargateManager
         detachFromNetwork(s);
         unindexGateBlocks(s);
         unindexActivationBlocks(s);
-        for (final Location b : s.getDhdBlocks())
+        // Exactly what was indexed, and only where the index still says it is this gate's.
+        for (final Location b : s.takeIndexedDhdBlocks())
         {
-            unindexBlockLocation(b);
+            if (b.getWorld() != null && gateAt(b.getWorld(), b.getBlockX(), b.getBlockY(), b.getBlockZ()) == s)
+            {
+                unindexBlockLocation(b);
+            }
         }
     }
 

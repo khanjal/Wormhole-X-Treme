@@ -38,6 +38,13 @@ public record DhdBinding(String type, Block holder, Block button, Block sign, Bl
     {
         try
         {
+            // Reading block data loads the chunk, and a gate is indexed at startup before its chunk
+            // is wanted; an unloaded chunk gets no holder (the button itself is indexed from saved data).
+            final org.bukkit.World world = button.getWorld();
+            if (world != null && !world.isChunkLoaded(button.getX() >> 4, button.getZ() >> 4))
+            {
+                return null;
+            }
             final BlockData data = button.getBlockData();
             if (data instanceof FaceAttachable attachable
                 && attachable.getAttachedFace() != FaceAttachable.AttachedFace.WALL)
