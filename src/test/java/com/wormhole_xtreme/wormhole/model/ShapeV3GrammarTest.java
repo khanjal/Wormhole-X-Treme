@@ -218,6 +218,18 @@ class ShapeV3GrammarTest
         assertTrue(mentions(empty, "Layer#2 has no rows"), empty.toString());
     }
 
+    @Test
+    void aRingWhoseFrameCellsAreAllLitIsRefused()
+    {
+        final List<String> allLit = ShapeV3Rules.problems(new String[] {"Name=X", "Version=3", "Layer#1=",
+            "[S:L#1][S:L#2]", "[S:EP:L#3][P]"});
+        assertTrue(mentions(allLit, "at least one frame cell", "not lit"), allLit.toString());
+
+        final List<String> oneUnlit = ShapeV3Rules.problems(new String[] {"Name=X", "Version=3", "Layer#1=",
+            "[S:L#1][S]", "[S:EP:L#3][P]"});
+        assertFalse(mentions(oneUnlit, "at least one frame cell"), oneUnlit.toString());
+    }
+
     // ---- rules: bad dhd type --------------------------------------------------------------
 
     @Test
