@@ -1592,6 +1592,17 @@ public class Stargate implements GateIris
         gateDhdFacing = facing;
     }
 
+    /**
+     * The way fittings that hang on the DHD (its iris lever, a lever swapped in for its button) face. For a version 3
+     * gate that is the DHD's own facing, which need not be the ring's; for every other gate it is the gate's.
+     *
+     * @return the facing, or null where the gate has none
+     */
+    public BlockFace getDhdBorneFacing()
+    {
+        return gateDhdFacing != null ? gateDhdFacing : getGateFacing();
+    }
+
     /** @return the type a file or a detection set, or null if none did and {@link #getDhdType()} infers it */
     public String getStoredDhdType()
     {

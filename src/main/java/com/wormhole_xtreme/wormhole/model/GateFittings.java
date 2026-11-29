@@ -418,14 +418,14 @@ final class GateFittings
             return null;
         }
 
-        BlockFace buttonFacing = gate.getGateFacing();
+        BlockFace buttonFacing = gate.getDhdBorneFacing();
         if (button.getBlockData() instanceof Directional buttonData)
         {
             buttonFacing = buttonData.getFacing();
         }
         final Block backing = button.getRelative(WorldUtils.getInverseDirection(buttonFacing));
         final Block dhdBase = backing.getRelative(BlockFace.DOWN);
-        final Block irisBlock = dhdBase.getRelative(gate.getGateFacing());
+        final Block irisBlock = dhdBase.getRelative(gate.getDhdBorneFacing());
 
         // StandardSignDialRedstone puts [S:RD] directly below [S:A], which is exactly where
         // this walk lands. Taking it would put a lever on the block that dials the gate.
@@ -471,7 +471,7 @@ final class GateFittings
         final Switch irisSwitch =
             (Switch) iris.getBlockData();
         irisSwitch.setAttachedFace(FaceAttachable.AttachedFace.WALL);
-        irisSwitch.setFacing(gate.getGateFacing());
+        irisSwitch.setFacing(gate.getDhdBorneFacing());
         iris.setBlockData(irisSwitch);
     }
 
