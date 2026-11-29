@@ -296,13 +296,6 @@ public final class GateInteractionHandler
         return StargateHelper.checkNewStargate(clickedBlock, facing);
     }
 
-    /**
-     * A version 3 gate at this click, for a player who has asked to complete one. The explicit trigger is a
-     * pending {@code /wormhole gate complete}, which the caller has just found (an ordinary button press never
-     * reaches here); it is the one place to relax it. Once, with the click's own facing, rate limited per player,
-     * for a player who may build; an ambiguity is told to the player.
-     */
-
     /** What a version 3 attempt came to, and whether the player was already told why it failed. */
     private record Version3(Stargate gate, boolean told) {}
 

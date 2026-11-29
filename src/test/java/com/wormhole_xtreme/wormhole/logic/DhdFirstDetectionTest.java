@@ -118,7 +118,7 @@ class DhdFirstDetectionTest
     }
 
     @AfterEach
-    void tearDown() throws Exception
+    void tearDown()
     {
         for (final Stargate s : new ArrayList<>(StargateManager.getAllGates()))
         {

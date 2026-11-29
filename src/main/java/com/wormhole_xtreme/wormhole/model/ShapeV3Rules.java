@@ -32,7 +32,6 @@ public final class ShapeV3Rules
     /** The highest {@code Layer#N} a version 3 file may use (a proposal; the deepest shipped shape has 15). */
     public static final int MAX_LAYER = 32;
 
-    /** One cell: brackets round something, and nothing nested; the legacy readers' two patterns agree on it. */
     /** The longest file a version 3 shape may be, in lines (the deepest shipped shape is under 300). */
     public static final int MAX_LINES = 5_000;
 
@@ -42,6 +41,7 @@ public final class ShapeV3Rules
     /** The longest row, in characters. */
     private static final int MAX_ROW_CHARS = 8_192;
 
+    /** One cell: brackets round something, and nothing nested; the legacy readers' two patterns agree on it. */
     private static final Pattern CELL = Pattern.compile("\\[([^\\[\\]]+)\\]");
 
     /**
@@ -79,6 +79,12 @@ public final class ShapeV3Rules
     }
 
     private static final Pattern LAYER_HEADER = Pattern.compile("Layer#(\\d+)=");
+
+    /** What a layer line starts with, and what a layer is called in a message. */
+    static final String LAYER_PREFIX = "Layer";
+    private static final String LAYER_NAME = "Layer#";
+    private static final String ROW_WORD = " row ";
+    private static final String CELL_WORD = ", cell ";
 
     /** Markers that belong to the DHD, and so may not appear in a ring. */
     private static final List<String> DHD_MARKERS = List.of("A", "D", "IA", "RA", "RD", "RS");
@@ -122,13 +128,20 @@ public final class ShapeV3Rules
         @Override
         public int compareTo(final CellKey o)
         {
-            return layer != o.layer ? Integer.compare(layer, o.layer)
-                : row != o.row ? Integer.compare(row, o.row) : Integer.compare(col, o.col);
+            if (layer != o.layer)
+            {
+                return Integer.compare(layer, o.layer);
+            }
+            if (row != o.row)
+            {
+                return Integer.compare(row, o.row);
+            }
+            return Integer.compare(col, o.col);
         }
 
         String where()
         {
-            return "Layer#" + layer + " row " + (row + 1) + ", cell " + (col + 1);
+            return LAYER_NAME + layer + ROW_WORD + (row + 1) + CELL_WORD + (col + 1);
         }
     }
 
@@ -188,116 +201,14 @@ public final class ShapeV3Rules
         }
     }
 
-    /** Every {@code KEY=value} a file gives, once each (the rules refuse a repeat). */
-    private static Map<String, String> settingsOf(final String[] fileLines)
-    {
-        final Map<String, String> values = new LinkedHashMap<>();
-        for (final String raw : fileLines)
-        {
-            final String bare = raw.startsWith("\uFEFF") ? raw.substring(1) : raw;
-            if (bare.startsWith("#") || bare.trim().startsWith("[") || bare.startsWith("Layer") || bare.equals("GateShape="))
-            {
-                continue;
-            }
-            final String setting = Stargate3DShape.normaliseSetting(bare);
-            final int eq = setting.indexOf('=');
-            if (eq > 0)
-            {
-                values.putIfAbsent(setting.substring(0, eq), setting.substring(eq + 1));
-            }
-        }
-        return values;
-    }
-
     /**
-     * Compares every header value a loaded ring exposes with what its file says: ticks, materials, sound
-     * scale, cost, material groups. A key the file does not give must leave the shape's own default.
+     * Compares every header value a loaded ring exposes with what its file says.
      *
      * @return null if they agree, else the first value that differs
      */
     static String settingsMismatch(final String[] fileLines, final Stargate3DShape shape)
     {
-        final Map<String, String> v = settingsOf(fileLines);
-        final String name = ShapeHeader.read(fileLines).name();
-        if (!java.util.Objects.equals(name, shape.getShapeName()))
-        {
-            return "Name=: the file says \"" + name + "\", the reader found \"" + shape.getShapeName() + "\"";
-        }
-        if (v.containsKey("LIGHT_TICKS") && shape.getShapeLightTicks() != Integer.parseInt(v.get("LIGHT_TICKS").trim()))
-        {
-            return "LIGHT_TICKS=: the file says " + v.get("LIGHT_TICKS") + ", the reader found " + shape.getShapeLightTicks();
-        }
-        if (v.containsKey("WOOSH_TICKS") && shape.getShapeWooshTicks() != Integer.parseInt(v.get("WOOSH_TICKS").trim()))
-        {
-            return "WOOSH_TICKS=: the file says " + v.get("WOOSH_TICKS") + ", the reader found " + shape.getShapeWooshTicks();
-        }
-        final String material = materialMismatch(v, shape);
-        if (material != null)
-        {
-            return material;
-        }
-        final Expected expected = expected(fileLines);
-        final double wantScale = v.containsKey("SOUND_SCALE") ? parseScale(v.get("SOUND_SCALE"))
-            : expected.width() / (double) Stargate3DShape.STANDARD_WIDTH;
-        if (Math.abs(shape.getShapeSoundScale() - wantScale) > 1e-9)
-        {
-            return "SOUND_SCALE=: the file says " + wantScale + ", the reader found " + shape.getShapeSoundScale();
-        }
-        final Double wantCost = v.containsKey("USE_COST") ? StargateShape.parseCost(v.get("USE_COST")) : null;
-        if (!java.util.Objects.equals(wantCost, shape.getShapeUseCost()))
-        {
-            return "USE_COST=: the file says " + wantCost + ", the reader found " + shape.getShapeUseCost();
-        }
-        if (v.containsKey("MATERIAL_GROUPS"))
-        {
-            for (final String group : v.get("MATERIAL_GROUPS").split(","))
-            {
-                if (!group.trim().isEmpty() && !shape.acceptsMaterialGroup(group.trim()))
-                {
-                    return "MATERIAL_GROUPS=: the file names " + group.trim() + ", the reader does not accept it";
-                }
-            }
-            if (shape.acceptsMaterialGroup("\u0000not-listed"))
-            {
-                return "MATERIAL_GROUPS=: the file restricts the groups, the reader does not";
-            }
-        }
-        else if (!shape.acceptsMaterialGroup("\u0000not-listed"))
-        {
-            return "MATERIAL_GROUPS=: the file names none, the reader restricts them";
-        }
-        return null;
-    }
-
-    private static String materialMismatch(final Map<String, String> v, final Stargate3DShape shape)
-    {
-        final Object[][] each = {
-            {"PORTAL_MATERIAL", shape.hasExplicitPortalMaterial(), shape.getShapePortalMaterial()},
-            {"IRIS_MATERIAL", shape.hasExplicitIrisMaterial(), shape.getShapeIrisMaterial()},
-            {"STARGATE_MATERIAL", shape.hasExplicitStructureMaterial(), shape.getShapeStructureMaterial()},
-            {"ACTIVE_MATERIAL", shape.hasExplicitLightMaterial(), shape.getShapeLightMaterial()},
-            {"SIGN_MATERIAL", shape.hasExplicitSignMaterial(), shape.getShapeSignMaterial()}};
-        for (final Object[] row : each)
-        {
-            final String key = (String) row[0];
-            if (v.containsKey(key))
-            {
-                if (!(Boolean) row[1] || row[2] != StargateShape.parseMaterialName(v.get(key)))
-                {
-                    return key + "=: the file says " + v.get(key) + ", the reader found " + row[2];
-                }
-            }
-            else if ((Boolean) row[1])
-            {
-                return key + "=: the file gives none, but the reader has one";
-            }
-        }
-        final Material chevron = v.containsKey("CHEVRON_MATERIAL") ? StargateShape.parseMaterialName(v.get("CHEVRON_MATERIAL")) : null;
-        if (shape.getShapeChevronMaterial() != chevron)
-        {
-            return "CHEVRON_MATERIAL=: the file says " + chevron + ", the reader found " + shape.getShapeChevronMaterial();
-        }
-        return null;
+        return ShapeV3Settings.mismatch(fileLines, shape);
     }
 
     /** @return null if the layers are exactly the file's model, else what differs first */
@@ -315,7 +226,7 @@ public final class ShapeV3Rules
             final Integer rows = expected.rows().get(layerIdx);
             if (rows == null)
             {
-                return "Layer#" + layerIdx + " was loaded but the file has no such layer";
+                return LAYER_NAME + layerIdx + " was loaded but the file has no such layer";
             }
             loadedCells(layer, layerIdx, rows, expected.width(), loaded);
         }
@@ -323,7 +234,7 @@ public final class ShapeV3Rules
         {
             if (number >= layers.size() || layers.get(number) == null)
             {
-                return "Layer#" + number + " is in the file but was not loaded";
+                return LAYER_NAME + number + " is in the file but was not loaded";
             }
         }
         final java.util.TreeSet<CellKey> keys = new java.util.TreeSet<>(expected.cells().keySet());
@@ -450,7 +361,7 @@ public final class ShapeV3Rules
                 return problems;
             }
         }
-        if (fileLines.length > 0 && fileLines[0].startsWith("\uFEFF"))
+        if (fileLines.length > 0 && fileLines[0].startsWith(ShapeV3Settings.BOM))
         {
             problems.add("the file starts with a byte order mark; save it as UTF-8 without one");
         }
@@ -458,8 +369,8 @@ public final class ShapeV3Rules
         {
             problems.add("no Name= line");
         }
-        checkNameLines(fileLines, problems);
-        checkSettings(fileLines, header.kind(), problems);
+        ShapeV3Settings.checkNameLines(fileLines, problems);
+        ShapeV3Settings.check(fileLines, header.kind(), problems);
         final Scan scan = scan(fileLines, problems);
         if (scan.layerRows.isEmpty())
         {
@@ -478,7 +389,7 @@ public final class ShapeV3Rules
         else
         {
             checkDhd(scan, problems);
-            checkRange(fileLines, problems);
+            ShapeV3Settings.checkRange(fileLines, problems);
         }
         return problems;
     }
@@ -505,95 +416,126 @@ public final class ShapeV3Rules
 
     private static Scan scan(final String[] fileLines, final List<String> problems)
     {
-        final Scan scan = new Scan();
-        final Set<Integer> numbers = new HashSet<>();
-        String layer = null;
-        boolean open = false;
-        int row = 0;
-        int width = -1;
-        int layerNo = -1;
-        int firstLayerRows = -1;
+        final LayerReader reader = new LayerReader(problems);
         for (int n = 0; n < fileLines.length; n++)
         {
-            final String raw = fileLines[n];
+            reader.accept(fileLines[n], "line " + (n + 1));
+        }
+        reader.finish();
+        return reader.scan;
+    }
+
+    /** Reads a file's lines one at a time into a {@link Scan}, remembering which layer is being read. */
+    private static final class LayerReader
+    {
+        final Scan scan = new Scan();
+        private final List<String> problems;
+        private final Set<Integer> numbers = new HashSet<>();
+        private String layer;
+        private boolean open;
+        private int row;
+        private int width = -1;
+        private int layerNo = -1;
+        private int firstLayerRows = -1;
+
+        LayerReader(final List<String> problems)
+        {
+            this.problems = problems;
+        }
+
+        void accept(final String raw, final String at)
+        {
             final String line = raw.trim();
-            final String at = "line " + (n + 1);
             if (raw.startsWith("["))
             {
-                if (open)
-                {
-                    row++;
-                    if (isRow(raw))
-                    {
-                        width = scanRow(scan, raw, layer + " row " + row, width, layerNo, row - 1, problems);
-                        scan.width = width;
-                    }
-                    else
-                    {
-                        problems.add(at + ": " + layer + " row " + row + " is not a row of cells: each cell is [markers] "
-                            + "with something inside, with nothing else on the line, at most " + MAX_ROW_CELLS + " cells");
-                    }
-                }
-                else
-                {
-                    problems.add(at + ": a row of cells outside a layer; rows must follow their Layer#N= line directly");
-                }
+                cells(raw, at);
             }
             else if (line.startsWith("["))
             {
                 problems.add(at + ": a row of cells must start in the first column");
             }
-            else if (line.startsWith("Layer") && !raw.startsWith("Layer"))
+            else if (line.startsWith(LAYER_PREFIX))
             {
-                problems.add(at + ": a Layer#N= header must start in the first column");
-            }
-            else if (raw.startsWith("Layer"))
-            {
-                if (open)
-                {
-                    if (row > 0)
-                    {
-                        problems.add(at + ": " + LINE_AFTER_ROWS);
-                    }
-                    firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
-                }
-                final Matcher header = LAYER_HEADER.matcher(raw);
-                if (header.matches())
-                {
-                    layer = "Layer#" + header.group(1);
-                    layerNo = headerNumber(header.group(1));
-                    checkLayerNumber(header.group(1), numbers, at, problems);
-                    open = true;
-                    row = 0;
-                }
-                else
-                {
-                    problems.add(at + ": \"" + line + "\" is not a layer header; write Layer#N=");
-                    open = false;
-                }
+                layerLine(raw, line, at);
             }
             else if (open)
             {
-                if (raw.startsWith("#"))
-                {
-                    problems.add(at + ": a comment inside " + layer + "; put it before the Layer#N= line or after a blank line");
-                }
-                else
-                {
-                    if (!line.isEmpty() && row > 0)
-                    {
-                        problems.add(at + ": " + LINE_AFTER_ROWS);
-                    }
-                    firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
-                    open = false;
-                }
+                insideLayer(raw, line, at);
             }
         }
-        if (open)
+
+        private void cells(final String raw, final String at)
         {
-            closeLayer(scan, layer, row, firstLayerRows, problems);
+            if (!open)
+            {
+                problems.add(at + ": a row of cells outside a layer; rows must follow their Layer#N= line directly");
+                return;
+            }
+            row++;
+            if (isRow(raw))
+            {
+                width = scanRow(scan, raw, layer + ROW_WORD + row, width, layerNo, row - 1, problems);
+                scan.width = width;
+            }
+            else
+            {
+                problems.add(at + ": " + layer + ROW_WORD + row + " is not a row of cells: each cell is [markers] "
+                    + "with something inside, with nothing else on the line, at most " + MAX_ROW_CELLS + " cells");
+            }
         }
-        return scan;
+
+        private void layerLine(final String raw, final String line, final String at)
+        {
+            if (!raw.startsWith(LAYER_PREFIX))
+            {
+                problems.add(at + ": a Layer#N= header must start in the first column");
+                return;
+            }
+            if (open)
+            {
+                if (row > 0)
+                {
+                    problems.add(at + ": " + LINE_AFTER_ROWS);
+                }
+                firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
+            }
+            final Matcher header = LAYER_HEADER.matcher(raw);
+            open = header.matches();
+            if (open)
+            {
+                layer = LAYER_NAME + header.group(1);
+                layerNo = headerNumber(header.group(1));
+                checkLayerNumber(header.group(1), numbers, at, problems);
+                row = 0;
+            }
+            else
+            {
+                problems.add(at + ": \"" + line + "\" is not a layer header; write Layer#N=");
+            }
+        }
+
+        private void insideLayer(final String raw, final String line, final String at)
+        {
+            if (raw.startsWith("#"))
+            {
+                problems.add(at + ": a comment inside " + layer + "; put it before the Layer#N= line or after a blank line");
+                return;
+            }
+            if (!line.isEmpty() && row > 0)
+            {
+                problems.add(at + ": " + LINE_AFTER_ROWS);
+            }
+            firstLayerRows = closeLayer(scan, layer, row, firstLayerRows, problems);
+            open = false;
+        }
+
+        void finish()
+        {
+            if (open)
+            {
+                closeLayer(scan, layer, row, firstLayerRows, problems);
+            }
+        }
     }
 
     /** The legacy layer reader steps over the line that ends a layer, so that line has to say nothing. */
@@ -635,199 +577,6 @@ public final class ShapeV3Rules
         }
     }
 
-    /** One {@code Name=} line, and no other line that merely contains the text (the legacy reader would take it). */
-    private static void checkNameLines(final String[] fileLines, final List<String> problems)
-    {
-        int names = 0;
-        for (final String raw : fileLines)
-        {
-            if (raw.startsWith("#") || raw.startsWith("["))
-            {
-                continue;
-            }
-            if (Stargate3DShape.normaliseSetting(raw).startsWith("Name="))
-            {
-                names++;
-            }
-            if (raw.contains("Name=") && raw.split("=").length < 2)
-            {
-                problems.add("\"" + raw.trim() + "\" gives no name (the legacy reader takes the text after the first =)");
-            }
-            if (Stargate3DShape.normaliseSetting(raw).startsWith("Name="))
-            {
-                continue;
-            }
-            else if (raw.contains("Name="))
-            {
-                problems.add("\"" + raw.trim() + "\" contains Name= but is not the Name= line");
-            }
-        }
-        if (names > 1)
-        {
-            problems.add("more than one Name= line (found " + names + ")");
-        }
-    }
-
-    /** The most ticks a {@code LIGHT_TICKS=} or {@code WOOSH_TICKS=} may be (a proposal: about 83 minutes). */
-    public static final int MAX_TICKS = 100_000;
-
-    /** The settings a ring file may carry, matched exactly; the legacy reader matches by containment. */
-    private static final Set<String> RING_KEYS = Set.of("Name", "Version", "Type", "LIGHT_TICKS", "WOOSH_TICKS",
-        "REDSTONE_ACTIVATED", "MATERIAL_GROUPS", "SOUND_SCALE", "USE_COST", "PORTAL_MATERIAL", "IRIS_MATERIAL",
-        "STARGATE_MATERIAL", "ACTIVE_MATERIAL", "CHEVRON_MATERIAL", "SIGN_MATERIAL");
-
-    /** The settings a DHD type file may carry. */
-    private static final Set<String> DHD_KEYS = Set.of("Name", "Version", "Type", "RANGE");
-
-    private static final List<String> MATERIAL_KEYS = List.of("PORTAL_MATERIAL", "IRIS_MATERIAL", "STARGATE_MATERIAL",
-        "ACTIVE_MATERIAL", "CHEVRON_MATERIAL", "SIGN_MATERIAL");
-
-    /** The largest {@code SOUND_SCALE=} (a proposal; 1.0 is {@code Standard}). */
-    public static final double MAX_SOUND_SCALE = 1_000.0;
-
-    /**
-     * Every line outside the layers is a known {@code KEY=value} of its kind, once, with a value the
-     * loader would take as written: a number where a number is wanted, a material the server knows
-     * (the loader silently defaults one it does not, and {@code minecraft:stone} is one), {@code TRUE} or
-     * {@code FALSE}. Anything else is a rule message, so nothing in a header is quietly dropped or changed.
-     */
-    private static void checkSettings(final String[] fileLines, final ShapeKind kind, final List<String> problems)
-    {
-        final Set<String> known = kind == ShapeKind.RING ? RING_KEYS : DHD_KEYS;
-        final Map<String, Integer> seen = new LinkedHashMap<>();
-        for (final String raw : fileLines)
-        {
-            final String bare = raw.startsWith("\uFEFF") ? raw.substring(1) : raw;
-            if (bare.startsWith("#") || bare.trim().isEmpty() || bare.trim().startsWith("[") || bare.startsWith("Layer")
-                || bare.equals("GateShape="))
-            {
-                continue;
-            }
-            final String setting = Stargate3DShape.normaliseSetting(bare);
-            final int eq = setting.indexOf('=');
-            if (eq <= 0)
-            {
-                problems.add("\"" + bare.trim() + "\" is not a setting; write KEY=value, or start a comment with #");
-                continue;
-            }
-            final String key = setting.substring(0, eq);
-            final String value = setting.substring(eq + 1);
-            if (!known.contains(key))
-            {
-                final String spelt = known.stream().filter(k -> k.equalsIgnoreCase(key)).findFirst().orElse(null);
-                problems.add(spelt != null
-                    ? "\"" + key + "=\" is not read: keys are case-sensitive, write " + spelt + "="
-                    : "unknown setting \"" + key + "=\" in a " + (kind == ShapeKind.RING ? "ring" : "DHD type")
-                        + " (known: " + new java.util.TreeSet<>(known) + ")");
-                continue;
-            }
-            seen.merge(key, 1, Integer::sum);
-            if (value.contains("="))
-            {
-                problems.add(key + "= has a second = in its value");
-            }
-            checkValue(key, value, problems);
-        }
-        seen.forEach((key, count) ->
-        {
-            if (count > 1 && !"Name".equals(key))
-            {
-                problems.add("more than one " + key + "= line (found " + count + ")");
-            }
-        });
-    }
-
-    private static void checkValue(final String key, final String value, final List<String> problems)
-    {
-        if ("LIGHT_TICKS".equals(key) || "WOOSH_TICKS".equals(key))
-        {
-            if (parseTicks(value) < 0)
-            {
-                problems.add(key + "= must be a whole number from 0 to " + MAX_TICKS + ", not \"" + value + "\"");
-            }
-        }
-        else if (MATERIAL_KEYS.contains(key))
-        {
-            if (!isPlaceable(StargateShape.parseMaterialName(value)))
-            {
-                problems.add(key + "= names no block this server knows (\"" + value + "\"); write the plain name of a block, such as OBSIDIAN");
-            }
-        }
-        else if ("SOUND_SCALE".equals(key))
-        {
-            final double scale = parseScale(value);
-            if (!(scale > 0 && scale <= MAX_SOUND_SCALE))
-            {
-                problems.add("SOUND_SCALE= must be a number above 0 and at most " + MAX_SOUND_SCALE + ", not \"" + value + "\"");
-            }
-        }
-        else if ("USE_COST".equals(key))
-        {
-            final Double cost = StargateShape.parseCost(value);
-            if (cost == null || !Double.isFinite(cost) || cost > MAX_COST)
-            {
-                problems.add("USE_COST= must be a plain amount from 0 to " + (long) MAX_COST + ", not \"" + value + "\"");
-            }
-        }
-        else if ("REDSTONE_ACTIVATED".equals(key))
-        {
-            if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value))
-            {
-                problems.add("REDSTONE_ACTIVATED= must be TRUE or FALSE, not \"" + value + "\"");
-            }
-        }
-        else if ("MATERIAL_GROUPS".equals(key) && java.util.Arrays.stream(value.split(",")).allMatch(g -> g.trim().isEmpty()))
-        {
-            problems.add("MATERIAL_GROUPS= names no group");
-        }
-    }
-
-    /** The largest {@code USE_COST=} (a proposal). */
-    public static final double MAX_COST = 1_000_000_000.0;
-
-    /** A block a gate can be built of: not legacy, and a block at all (the plain names of this server's own materials). */
-    private static boolean isPlaceable(final Material material)
-    {
-        if (material == null)
-        {
-            return false;
-        }
-        try
-        {
-            return !material.isLegacy() && material.isBlock();
-        }
-        catch (final RuntimeException | LinkageError unreadable)
-        {
-            return !material.name().startsWith("LEGACY_");
-        }
-    }
-
-    private static double parseScale(final String text)
-    {
-        try
-        {
-            final double scale = Double.parseDouble(text.trim());
-            return Double.isFinite(scale) ? scale : -1;
-        }
-        catch (final NumberFormatException e)
-        {
-            return -1;
-        }
-    }
-
-    private static int parseTicks(final String text)
-    {
-        try
-        {
-            final int ticks = Integer.parseInt(text.trim());
-            return ticks >= 0 && ticks <= MAX_TICKS ? ticks : -1;
-        }
-        catch (final NumberFormatException e)
-        {
-            return -1;
-        }
-    }
-
     /** A ring's grid is measured from a line that reads exactly {@code GateShape=}, ahead of the layers. */
     private static void checkGateShapeLine(final String[] fileLines, final List<String> problems)
     {
@@ -835,7 +584,7 @@ public final class ShapeV3Rules
         int firstLayer = -1;
         for (int i = 0; i < fileLines.length; i++)
         {
-            if (fileLines[i].equals("GateShape="))
+            if (fileLines[i].equals(ShapeV3Settings.GATE_SHAPE_LINE))
             {
                 if (gateShape >= 0)
                 {
@@ -846,7 +595,7 @@ public final class ShapeV3Rules
                     gateShape = i;
                 }
             }
-            if (firstLayer < 0 && fileLines[i].startsWith("Layer"))
+            if (firstLayer < 0 && fileLines[i].startsWith(LAYER_PREFIX))
             {
                 firstLayer = i;
             }
@@ -885,12 +634,12 @@ public final class ShapeV3Rules
         while (cells.find())
         {
             count++;
-            final List<String> markers = markersOf(cells.group(1), where + ", cell " + count, problems);
+            final List<String> markers = markersOf(cells.group(1), where + CELL_WORD + count, problems);
             for (final String marker : markers)
             {
                 scan.counts.merge(marker, 1, Integer::sum);
             }
-            checkSharing(markers, where + ", cell " + count, scan.sharing);
+            checkSharing(markers, where + CELL_WORD + count, scan.sharing);
             final Set<String> tokens = tokensOf(cells.group(1));
             if (!tokens.isEmpty())
             {
@@ -1013,7 +762,7 @@ public final class ShapeV3Rules
         {
             if (!numbers.contains(expected))
             {
-                problems.add("Layer#" + expected + " is missing: layers run from 1 to " + numbers.last() + " with none skipped");
+                problems.add(LAYER_NAME + expected + " is missing: layers run from 1 to " + numbers.last() + " with none skipped");
                 return;
             }
         }
@@ -1076,39 +825,10 @@ public final class ShapeV3Rules
         problems.addAll(scan.sharing);
     }
 
-    private static void checkRange(final String[] fileLines, final List<String> problems)
-    {
-        for (final String raw : fileLines)
-        {
-            final String line = raw.trim();
-            if (line.startsWith("#"))
-            {
-                continue;
-            }
-            final String setting = Stargate3DShape.normaliseSetting(line);
-            if (setting.startsWith("RANGE=") && parseRange(setting.substring("RANGE=".length())) < 0)
-            {
-                problems.add("RANGE= must be a whole number from 1 to " + MAX_RANGE);
-            }
-        }
-    }
-
-    /**
-     * Reads a {@code RANGE=} value.
-     *
-     * @return the range in blocks, or -1 if it is not a whole number from 1 to {@link #MAX_RANGE}
-     */
+    /** Reads a {@code RANGE=} value; -1 if it is not a whole number from 1 to {@link #MAX_RANGE}. */
     static int parseRange(final String text)
     {
-        try
-        {
-            final int range = Integer.parseInt(text.trim());
-            return range >= 1 && range <= MAX_RANGE ? range : -1;
-        }
-        catch (final NumberFormatException e)
-        {
-            return -1;
-        }
+        return ShapeV3Settings.parseRange(text);
     }
 
     private static String display(final String marker)
