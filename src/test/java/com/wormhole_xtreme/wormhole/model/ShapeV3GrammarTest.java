@@ -1029,7 +1029,7 @@ class ShapeV3GrammarTest
     void valuesTheLoaderWouldQuietlyChangeAreRefused()
     {
         for (final String bad : new String[] {"MATERIAL_GROUPS=,", "MATERIAL_GROUPS= , ", "USE_COST=" + "9".repeat(400), "USE_COST=2000000000",
-            "STARGATE_MATERIAL=DIAMOND_SWORD", "STARGATE_MATERIAL=LEGACY_STONE", "PORTAL_MATERIAL=APPLE"})
+            "STARGATE_MATERIAL=LEGACY_STONE", "STARGATE_MATERIAL=minecraft:stone", "PORTAL_MATERIAL=NOT_A_MATERIAL"})
         {
             assertFalse(ShapeV3Rules.problems(ring(bad)).isEmpty(), bad);
         }
