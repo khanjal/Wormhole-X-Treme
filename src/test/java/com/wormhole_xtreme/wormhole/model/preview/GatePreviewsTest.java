@@ -5489,28 +5489,28 @@ class GatePreviewsTest
     }
 
     /**
-     * A world that answers from the same map without Mockito: a mock records every call it takes, and a search
+     * A world that answers from the same map without recording: a plain mock records every call it takes, and a search
      * makes hundreds of thousands, which a static seam then keeps alive for the rest of the run.
      */
     private World lightWorld()
     {
-        final World[] self = new World[1];
         final WorldBorder border = mock(WorldBorder.class);
         when(border.isInside(any(Location.class))).thenReturn(true);
-        self[0] = (World) java.lang.reflect.Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[] {World.class},
-            (proxy, method, args) -> switch (method.getName())
+        // stubOnly: nothing is recorded, so a search's hundreds of thousands of calls are not kept alive.
+        return mock(World.class, org.mockito.Mockito.withSettings().stubOnly().defaultAnswer(call ->
+        {
+            final Object[] args = call.getArguments();
+            return switch (call.getMethod().getName())
             {
-                case "getBlockAt" -> lightBlock(self[0], (Integer) args[0], (Integer) args[1], (Integer) args[2]);
+                case "getBlockAt" -> lightBlock((World) call.getMock(), (Integer) args[0], (Integer) args[1], (Integer) args[2]);
                 case "isChunkLoaded" -> true;
                 case "getMinHeight" -> -64;
                 case "getMaxHeight" -> 320;
                 case "getWorldBorder" -> border;
                 case "getName" -> "light";
-                case "hashCode" -> System.identityHashCode(proxy);
-                case "equals" -> proxy == args[0];
                 default -> null;
-            });
-        return self[0];
+            };
+        }));
     }
 
     private Block lightBlock(final World in, final int x, final int y, final int z)
