@@ -137,8 +137,10 @@ class ShapeV3GrammarTest
         assertEquals(ShapeKind.RING, ShapeHeader.read(new String[] {"Version=3"}).kind());
         assertEquals(ShapeKind.RING, ShapeHeader.read(new String[] {"Version=3", "Type=Ring"}).kind());
         assertEquals(ShapeKind.DHD, ShapeHeader.read(new String[] {"Version=3", "Type=DHD"}).kind());
-        assertEquals(ShapeKind.DHD, ShapeHeader.read(new String[] {"Version = 3;", "Type = dhd;"}).kind(),
-            "spacing, a trailing ; and capitals are tolerated as in every other setting");
+        assertEquals(ShapeKind.DHD, ShapeHeader.read(new String[] {"Version=3;", "Type=dhd;"}).kind(),
+            "a trailing ; and capitals are tolerated in the value");
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"Version = 3;", "Type = dhd;"}).kind(),
+            "only a line that starts exactly Version= is the version, as the legacy factory reads it");
         assertEquals("X", ShapeHeader.read(new String[] {"# Name=No", "Name=X", "Version=3"}).name());
     }
 
@@ -341,15 +343,16 @@ class ShapeV3GrammarTest
     }
 
     @Test
-    void aDhdTypeMayUseSeveralLayersAndSkipNumbers()
+    void aDhdTypeMayUseSeveralLayersButNotSkipNumbers()
     {
         final DhdShape tall = new DhdShape(new String[] {"Name=Deep", "Version=3", "Type=DHD",
-            "Layer#1=", "[S]", "[S]", "", "Layer#3=", "[S:A]", "[S:D]"});
-
+            "Layer#1=", "[S]", "[S]", "", "Layer#2=", "[S]", "[S]", "", "Layer#3=", "[S:A]", "[S:D]"});
         assertEquals(3, tall.getActivation().layer());
         assertEquals(3, tall.getDialSign().orElseThrow().layer());
         assertNotNull(tall.getLayers().get(1));
-        assertEquals(null, tall.getLayers().get(2));
+        final List<String> gap = ShapeV3Rules.problems(new String[] {"Name=Deep", "Version=3", "Type=DHD",
+            "Layer#1=", "[S]", "", "Layer#9=", "[S:A]"});
+        assertTrue(mentions(gap, "Layer#2 is missing"), gap.toString());
     }
 
     // ---- round trips against the shipped version 2 files ----------------------------------
@@ -611,7 +614,7 @@ class ShapeV3GrammarTest
         final File rings = new File(tempDir, "gate");
         // The legacy reader keeps a trailing space and does not read "Name = X" at all.
         write(rings, "A.shape", "Name=First ", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
-        write(rings, "B.shape", "Name = Spaced ", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
+        write(rings, "B.shape", "Name=Spaced   ", "Version=3", "GateShape=", "Layer#1=", "[S:EP]");
 
         V3ShapeRegistry.load(rings, new File(tempDir, "dhd"));
 
@@ -679,7 +682,9 @@ class ShapeV3GrammarTest
         final String[] twice = {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S]", "", "Layer#1=", "[S:A]"};
         assertTrue(mentions(ShapeV3Rules.problems(twice), "Layer#1= appears more than once"));
         assertThrows(IllegalArgumentException.class, () -> new DhdShape(twice));
-        assertEquals(List.of(), ShapeV3Rules.problems(new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#32=", "[S:A]"}));
+        final List<String> only32 = ShapeV3Rules.problems(new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#32=", "[S:A]"});
+        assertFalse(mentions(only32, "out of range"), "32 is in range");
+        assertTrue(mentions(only32, "Layer#1 is missing"), only32.toString());
     }
 
     @Test
@@ -894,7 +899,7 @@ class ShapeV3GrammarTest
     @Test
     void aVeryLongRowIsARuleMessageNotAStackOverflow()
     {
-        final String[] longRow = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]" + "[S]".repeat(3000)};
+        final String[] longRow = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S:EP]" + "[S]".repeat(1000)};
         assertTrue(mentions(ShapeV3Rules.problems(longRow), "at most 512 cells"), ShapeV3Rules.problems(longRow).toString());
         final String[] huge = {"Name=R", "Version=3", "GateShape=", "Layer#1=", "[S]".repeat(200_000)};
         assertFalse(ShapeV3Rules.problems(huge).isEmpty());
@@ -982,6 +987,84 @@ class ShapeV3GrammarTest
         assertTrue(mentions(ShapeV3Rules.problems(first), "byte order mark"));
         assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"﻿Version=2", "Name=A"}).kind(), "a version 2 file reads as before");
         assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"﻿Name=A"}).kind());
+    }
+
+    // ---- fifth review -------------------------------------------------------------------------
+
+    @Test
+    void aKeyInTheWrongCaseIsRefusedWithTheRightSpellingNotDropped()
+    {
+        for (final String bad : new String[] {"light_ticks=7", "Sound_Scale = 3;", "Light_Ticks=2", "stargate_material=OBSIDIAN"})
+        {
+            final List<String> problems = ShapeV3Rules.problems(ring(bad));
+            assertTrue(mentions(problems, "case-sensitive", "write " + bad.split("[ =]")[0].toUpperCase(java.util.Locale.ROOT) + "="),
+                bad + " " + problems);
+        }
+        assertTrue(mentions(ShapeV3Rules.problems(dhd("range=4")), "write RANGE="));
+        assertTrue(mentions(ShapeV3Rules.problems(ring("name=X")), "write Name="));
+    }
+
+    @Test
+    void aHugeLineOrFileIsRefusedBeforeAnythingIsParsed() throws IOException
+    {
+        final String spaces = " ".repeat(80_000);
+        final String[] file = {"Name=R", "Version=3", "GateShape=", spaces, "Layer#1=", "[S:EP]"};
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
+        {
+            assertEquals(ShapeKind.RING, ShapeHeader.read(file).kind());
+            assertTrue(mentions(ShapeV3Rules.problems(file), "characters; at most"));
+            assertFalse(ShapeFileValidator.validate(file).isValid());
+        });
+
+        final File rings = new File(tempDir, "gate");
+        assertTrue(rings.mkdirs() || rings.isDirectory());
+        Files.write(new File(rings, "Big.shape").toPath(), (String.join("\n", ring()) + "\n" + "# x\n".repeat(600_000))
+            .getBytes(StandardCharsets.UTF_8));
+        write(rings, "Ok.shape", ring());
+        V3ShapeRegistry.load(rings, new File(tempDir, "dhd"));
+        assertEquals(java.util.Set.of("TestRing"), V3ShapeRegistry.getRings().keySet(), "the oversized file is skipped, the rest load");
+    }
+
+    @Test
+    void valuesTheLoaderWouldQuietlyChangeAreRefused()
+    {
+        for (final String bad : new String[] {"MATERIAL_GROUPS=,", "MATERIAL_GROUPS= , ", "USE_COST=" + "9".repeat(400), "USE_COST=2000000000",
+            "STARGATE_MATERIAL=DIAMOND_SWORD", "STARGATE_MATERIAL=LEGACY_STONE", "PORTAL_MATERIAL=APPLE"})
+        {
+            assertFalse(ShapeV3Rules.problems(ring(bad)).isEmpty(), bad);
+        }
+        assertEquals(List.of(), ShapeV3Rules.problems(ring("USE_COST=2.5", "STARGATE_MATERIAL=OBSIDIAN", "PORTAL_MATERIAL=WATER")));
+    }
+
+    @Test
+    void aDhdTypeHasNoChevronCells()
+    {
+        final List<String> problems = ShapeV3Rules.problems(
+            new String[] {"Name=T", "Version=3", "Type=DHD", "Layer#1=", "[S:A][C]"});
+        assertTrue(mentions(problems, ":C", "ring marker"), problems.toString());
+    }
+
+    @Test
+    void aVersionThreeRingNamedLikeAVersionTwoShapeIsNotLoaded() throws IOException
+    {
+        final StargateShape legacy = new Stargate3DShape(new String[] {"Name=TestRing", "Version=2", "GateShape=", "", "Layer#1=",
+            "[S][S][S]", "[S:EP][P][S]", "[S][S][S]", ""});
+        StargateShapeRegistry.getStargateShapes().put("TestRing", legacy);
+        final File rings = new File(tempDir, "gate");
+        write(rings, "Ring.shape", ring());
+
+        V3ShapeRegistry.load(rings, new File(tempDir, "dhd"));
+
+        assertTrue(V3ShapeRegistry.getRings().isEmpty(), "a gate stores only a name, so two shapes may not share one");
+    }
+
+    @Test
+    void aVersionLineThatTheLegacyFactoryWouldNotMatchIsNotTheVersion()
+    {
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {" Version = 3", "Version=2", "Name=A"}).kind(),
+            "a version 2 file keeps its kind however an earlier line is spelt");
+        assertEquals(ShapeKind.LEGACY, ShapeHeader.read(new String[] {"\tVersion=3", "Name=A"}).kind());
+        assertEquals(ShapeKind.RING, ShapeHeader.read(new String[] {"Version=3", "Version=2", "Name=A"}).kind(), "the first one decides");
     }
 
     @Test

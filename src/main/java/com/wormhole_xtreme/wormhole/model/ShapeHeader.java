@@ -40,26 +40,41 @@ public record ShapeHeader(int version, ShapeKind kind, String name)
         {
             // A byte order mark must not hide the header (the rules then refuse the file for it).
             final String raw = (n == 0 && fileLines[n].startsWith("\uFEFF")) ? fileLines[n].substring(1) : fileLines[n];
-            final String line = raw.trim();
-            if (line.isEmpty() || line.startsWith("#"))
+            // The first line that starts exactly "Version=" decides, as the legacy factory reads "Version=2": a
+            // spaced or indented line is not one, and a long line is never a header (and is never scanned, which
+            // is what keeps a huge line of spaces from costing seconds).
+            if (raw.length() > MAX_HEADER_LINE)
             {
                 continue;
             }
-            final String setting = Stargate3DShape.normaliseSetting(line);
-            if (version == 0 && setting.startsWith("Version="))
+            if (version == 0 && raw.startsWith("Version="))
             {
-                version = parseVersion(setting.substring("Version=".length()));
+                version = parseVersion(valueOf(raw, "Version="));
             }
-            else if (type == null && setting.startsWith("Type="))
+            else if (type == null && raw.startsWith("Type="))
             {
-                type = setting.substring("Type=".length()).trim();
+                type = valueOf(raw, "Type=");
             }
-            else if (name == null && setting.startsWith("Name=") && setting.length() > "Name=".length())
+            else if (name == null && raw.startsWith("Name=") && raw.length() > "Name=".length())
             {
-                name = setting.substring("Name=".length()).trim();
+                name = valueOf(raw, "Name=");
             }
         }
         return new ShapeHeader(version, kindOf(version, type), name);
+    }
+
+    /** The longest line the header is read from; a name, a version and a type are short. */
+    static final int MAX_HEADER_LINE = 1_024;
+
+    /** What follows the key, without a trailing {@code ;} or spaces, as the settings are written. */
+    private static String valueOf(final String raw, final String key)
+    {
+        String value = raw.substring(key.length()).trim();
+        if (value.endsWith(";"))
+        {
+            value = value.substring(0, value.length() - 1).trim();
+        }
+        return value;
     }
 
     private static int parseVersion(final String text)
