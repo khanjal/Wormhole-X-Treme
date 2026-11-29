@@ -88,7 +88,8 @@ final class PreviewPlacer
         {
             if (result == null && !handled)
             {
-                // An Error is on its way out: take the ring back, and let nothing a step throws replace it.
+                // An Error is on its way out: take the ring back, and keep what a step throws as a RuntimeException from replacing it
+                // (a second Error from a step can: it is not caught, so it propagates in place of the first).
                 takeBack(undo, null, false);
             }
         }
@@ -108,7 +109,7 @@ final class PreviewPlacer
      * Runs every undo step, last first, whatever one of them throws. A step's exception does not stop the steps
      * after it: the first failure is kept, the others are added to it as suppressed, and when it is not the one
      * already in flight it is thrown once every step has run (if {@code mayThrow}). An Error from a step is never
-     * caught: it propagates once the remaining steps have run, so it is never swallowed for a later exception.
+     * caught: it propagates once the remaining steps have run, so it is never swallowed for a later RuntimeException (a later Error replaces an earlier one).
      */
     static void takeBack(final List<Runnable> undo, final RuntimeException inFlight, final boolean mayThrow)
     {
