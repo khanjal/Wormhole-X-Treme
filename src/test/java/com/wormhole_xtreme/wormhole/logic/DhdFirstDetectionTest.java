@@ -199,7 +199,7 @@ class DhdFirstDetectionTest
                 final boolean edge = row == 0 || row == 4 || col == 0 || col == 4;
                 if (edge)
                 {
-                    placed.put(key(g.x(1, col), g.y(row), g.z(1, col)), Material.OBSIDIAN);
+                    placed.put(key(g.x(1, col), g.y(row), g.z(1, col)), frameMaterial);
                 }
             }
         }
@@ -419,9 +419,8 @@ class DhdFirstDetectionTest
 
         assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate());
 
-        final int range = DhdRange.DEFAULT;
-        assertTrue(reads.get() <= ((2 * range) + 1) * ((2 * range) + 1) * ((2 * range) + 1) + 10,
-            "read " + reads.get() + " blocks");
+        // One scan of the cube a ring in range could stand in (range plus the ring's reach, held to the scan budget).
+        assertTrue(reads.get() <= 45_000 + 10, "read " + reads.get() + " blocks");
     }
 
     @Test
@@ -896,5 +895,77 @@ class DhdFirstDetectionTest
 
         assertNotNull(outcome.gate(), "the pruning accepts what StargateHelper.cellMatches accepts: " + outcome.ambiguity());
         assertEquals(16, outcome.gate().getGateStructureBlocks().size());
+    }
+
+    /** A frame of this material instead of obsidian, for the tests that need one no v2 shape or group knows. */
+    private Material frameMaterial = Material.OBSIDIAN;
+
+    @Test
+    void aRingWellToTheSideOfItsDhdIsFoundWhereOnlySomeOfItsBlocksAreWithinTheRangeCube() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        // The nearest frame block is (0, 64, 100): about 10.2 blocks from the holder, so in range; but only the
+        // ring's near columns stand inside the 12-block cube around the holder.
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(-10, 64, 98), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), "a ring the fit accepts is not rejected by a count: " + outcome.ambiguity());
+    }
+
+    private static final String[] TALL = {
+        "Name=Tall", "Version=3", "GateShape=", "",
+        "Layer#1=",
+        "[S][S][S]", "[S][P][S]", "[S][P][S]", "[S][P][S]", "[S][P][S]", "[S][P][S]",
+        "[S][P][S]", "[S][P][S]", "[S][P][S]", "[S][P][S]", "[S][P][S]", "[S][S:EP][S]", ""};
+
+    @Test
+    void aTallRingRisingWellAboveItsDhdIsFound() throws Exception
+    {
+        load(TALL, PLAIN);
+        final GateGrid g = new GateGrid(0, 64, 100, BlockFace.NORTH, WorldUtils.getPerpendicularRightDirection(BlockFace.NORTH));
+        for (int row = 0; row < 12; row++)
+        {
+            for (int col = 0; col < 3; col++)
+            {
+                if (row == 0 || row == 11 || col != 1)
+                {
+                    placed.put(key(g.x(1, col), g.y(row), g.z(1, col)), Material.OBSIDIAN);
+                }
+            }
+        }
+
+        // The DHD stands four blocks below the ring's foot: the cube of its range holds the lower part of the ring only.
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(-10, 60, 98), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), "a tall ring is found: " + outcome.ambiguity());
+        assertEquals(3 + 3 + 20, outcome.gate().getGateStructureBlocks().size());
+    }
+
+    @Test
+    void aRingBuiltOfAMaterialOnlyAVersionThreeRingNamesIsFound() throws Exception
+    {
+        load(new String[] {"Name=Brick", "Version=3", "STARGATE_MATERIAL=BRICKS", "GateShape=", "",
+            "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""}, PLAIN);
+        frameMaterial = Material.BRICKS;
+        buildRing(0, 64, 100);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), "the scan looks for the material the loaded rings are made of: " + outcome.ambiguity());
+    }
+
+    @Test
+    void aReferenceCellThatIsAlsoLitIsNotTheOneTheSearchAnchorsOn() throws Exception
+    {
+        MaterialGroupRegistry.load(Map.of("Standard", Map.of("structure", "OBSIDIAN", "chevron", "REDSTONE_LAMP", "portal", "WATER", "light", "GLOWSTONE", "iris", "STONE")));
+        load(new String[] {"Name=Ring5", "Version=3", "GateShape=", "",
+            "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP:L#1][S][S]", ""}, PLAIN);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 64, 100), Material.REDSTONE_LAMP);   // the exit cell, lit, built in the chevron material
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+
+        assertNotNull(outcome.gate(), "a lit exit cell does not hide the ring: " + outcome.ambiguity());
     }
 }
