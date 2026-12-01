@@ -81,6 +81,10 @@ somebody else's release notes, and the record of where this fork came from.
 
 Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the DHD as a type. Nothing has shipped yet; entries land here as the pieces of [the plan](docs/design/2.0-dhd-as-a-type.md) merge, with an **Upgrading:** note at the top once there is something to upgrade.
 
+### Internals
+
+- **Shape files gain a version 3 grammar, not used yet.** A `Version=3` file is a ring (no DHD cells, an optional `:DHD`) or, with `Type=DHD`, a DHD type; the validator checks both, `shapes/dhd/` is read into a registry nothing consumes, and the gate registry skips them. No shipped shape changes.
+
 ## 1.14.0 (unreleased)
 
 ### For server admins

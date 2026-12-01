@@ -60,6 +60,9 @@ public class StargateShapeLayer
     /** The iris activation position. */
     private int[] layerIrisActivationPosition = null;
 
+    /** Where a {@code Version=3} ring stands a DHD, from its optional {@code :DHD} cell. */
+    private int[] layerDhdPosition = null;
+
     /** The dialer position. */
     private int[] layerDialSignPosition = null;
     /** Position of point that allows gate to be activated via redstone. */
@@ -197,6 +200,7 @@ public class StargateShapeLayer
             case "A": setLayerActivationPosition(p); return true;
             case "D": setLayerDialSignPosition(p); return true;
             case "IA": setLayerIrisActivationPosition(p); return true;
+            case "DHD": layerDhdPosition = p; return true;
             case "RA": setLayerRedstoneGateActivatedPosition(p); return true;
             case "RD": setLayerRedstoneDialActivationPosition(p); return true;
             case "RS": setLayerRedstoneSignActivationPosition(p); return true;
@@ -246,6 +250,18 @@ public class StargateShapeLayer
     {
         WormholeXTreme.getThisPlugin().prettyLog(Level.CONFIG,
             what + ": \"" + Arrays.toString(position) + "\"");
+    }
+
+    /**
+     * The {@code :DHD} cell of a {@code Version=3} ring.
+     *
+     * @return the position, or an empty array if the layer has none
+     */
+    public int[] getLayerDhdPosition()
+    {
+        return layerDhdPosition != null
+            ? layerDhdPosition.clone()
+            : new int[]{};
     }
 
     /**

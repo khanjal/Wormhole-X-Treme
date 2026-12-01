@@ -518,6 +518,12 @@ public final class StargateShapeRegistry
             {
                 fileLines.add(s);
             }
+            if (ShapeHeader.read(fileLines.toArray(new String[0])).isV3())
+            {
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Shape file " + fi.getName()
+                    + " is a Version=3 shape, which gate detection does not use yet; skipping it.");
+                return;
+            }
             final StargateShape shape = StargateShapeFactory.createShapeFromFile(fileLines.toArray(new String[fileLines.size()]));
             if (getStargateShapes().containsKey(shape.getShapeName()))
             {
@@ -664,6 +670,11 @@ public final class StargateShapeRegistry
     static ShapeFileValidator.Result replaceIfValid(final String[] lines)
     {
         final ShapeFileValidator.Result result = ShapeFileValidator.validate(lines);
+        if (result.isValid() && ShapeHeader.read(lines).isV3())
+        {
+            return ShapeFileValidator.Result.unreadable(
+                "a Version=3 shape is checked but not loaded: gate detection does not use it yet");
+        }
         if (result.isValid())
         {
             final StargateShape shape = StargateShapeFactory.createShapeFromFile(lines);

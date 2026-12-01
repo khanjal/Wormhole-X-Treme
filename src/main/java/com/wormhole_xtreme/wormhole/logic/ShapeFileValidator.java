@@ -11,6 +11,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import com.wormhole_xtreme.wormhole.model.DhdShape;
+import com.wormhole_xtreme.wormhole.model.RingShape;
+import com.wormhole_xtreme.wormhole.model.ShapeHeader;
+import com.wormhole_xtreme.wormhole.model.ShapeKind;
+import com.wormhole_xtreme.wormhole.model.ShapeV3Rules;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeLayer;
@@ -104,6 +109,19 @@ public final class ShapeFileValidator
      */
     public static Result validate(final String[] fileLines)
     {
+        final ShapeHeader header;
+        try
+        {
+            header = ShapeHeader.read(fileLines);
+        }
+        catch (final IllegalArgumentException e)
+        {
+            return new Result(false, null, new ArrayList<>(List.of(e.getMessage())));
+        }
+        if (header.isV3())
+        {
+            return validateV3(fileLines, header);
+        }
         final List<String> problems = new ArrayList<>();
         problems.addAll(checkRowWidths(fileLines));
         problems.addAll(checkMaterialsResolve(fileLines));
@@ -136,6 +154,47 @@ public final class ShapeFileValidator
         }
 
         return new Result(true, shape.getShapeName(), problems);
+    }
+
+    /**
+     * Validates a {@code Version=3} file: the grammar rules of {@link ShapeV3Rules}, then, once those
+     * hold, the checks of a ring or the parse of a DHD type.
+     */
+    private static Result validateV3(final String[] fileLines, final ShapeHeader header)
+    {
+        final List<String> problems = new ArrayList<>();
+        try
+        {
+            // Everything a ring or DHD type may not be, text and shape alike, is in the rules, which the
+            // models run too: what is reported here is exactly what stops the load.
+            problems.addAll(ShapeV3Rules.problems(fileLines));
+        }
+        catch (final RuntimeException | StackOverflowError e)
+        {
+            problems.add("could not be checked: " + e);
+            return new Result(false, header.name(), problems);
+        }
+        if (!problems.isEmpty())
+        {
+            return new Result(true, header.name(), problems);
+        }
+        try
+        {
+            if (header.kind() == ShapeKind.RING)
+            {
+                new RingShape(fileLines);
+            }
+            else
+            {
+                new DhdShape(fileLines);
+            }
+        }
+        catch (final RuntimeException | StackOverflowError e)
+        {
+            problems.add(0, "Failed to parse: " + e.getMessage());
+            return new Result(false, header.name(), problems);
+        }
+        return new Result(true, header.name(), problems);
     }
 
     /**
@@ -224,7 +283,7 @@ public final class ShapeFileValidator
     }
 
     /** No {@code Layer#N=} between 1 and the highest one declared may be missing. */
-    private static List<String> checkLayerGaps(final Stargate3DShape shape)
+    public static List<String> checkLayerGaps(final Stargate3DShape shape)
     {
         final List<String> problems = new ArrayList<>();
         for (int i = 1; i < shape.getShapeLayers().size(); i++)
@@ -321,7 +380,7 @@ public final class ShapeFileValidator
     }
 
     /** {@code :L#} and {@code :W#} orders each have to run 1..N with no gap. */
-    private static List<String> checkOrderSequencing(final Stargate3DShape shape)
+    public static List<String> checkOrderSequencing(final Stargate3DShape shape)
     {
         final List<String> problems = new ArrayList<>();
         final Set<Integer> lightOrders = new TreeSet<>();
@@ -434,7 +493,7 @@ public final class ShapeFileValidator
      * The name sign hangs on the face of its {@code :N} block, one layer further along, so that
      * cell has to be empty -- on a frame, chevron or portal cell the sign lands inside the gate.
      */
-    private static List<String> checkNameSignPlacement(final Stargate3DShape shape)
+    public static List<String> checkNameSignPlacement(final Stargate3DShape shape)
     {
         final List<String> problems = new ArrayList<>();
         final List<StargateShapeLayer> layers = shape.getShapeLayers();
