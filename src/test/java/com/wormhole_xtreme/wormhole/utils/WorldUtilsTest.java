@@ -300,18 +300,20 @@ class WorldUtilsTest {
     }
 
     /**
-     * A chunk the server already has is left alone.
+     * A chunk the server already has is asked for all the same.
      *
-     * <p>Pre-loading is meant to fill gaps, not to churn what is already resident.
+     * <p>Resident is not held: a chunk a console build loaded a moment before the dial has nothing keeping it and
+     * goes a tick later, taking the wormhole's opening with it. Skipping it was how a real server lost the chunks
+     * round a ring gate dialled straight after it was built. Asking again costs nothing on a chunk that is there.
      */
     @Test
-    void preLoadingSkipsChunksTheServerAlreadyHas() {
+    void preLoadingAsksForChunksTheServerAlreadyHasToo() {
         final World world = mock(World.class);
         when(world.getName()).thenReturn("w");
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
 
         WorldUtils.forceLoadDestinationChunks(new Location(world, 0, 64, 0));
 
-        verify(world, never()).loadChunk(anyInt(), anyInt());
+        verify(world, times(9)).loadChunk(anyInt(), anyInt());
     }
 }

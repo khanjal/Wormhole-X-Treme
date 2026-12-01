@@ -190,7 +190,13 @@ public class WorldUtils
     }
 
     /**
-     * Loads one chunk if the server does not already have it, and keeps going if it cannot.
+     * Loads one chunk, and keeps going if it cannot.
+     *
+     * <p>Asked of a chunk the server already has too. A chunk that is resident only because something loaded it a
+     * moment ago (a console build's search for the DHD, say) has no holder and is gone a tick later, so skipping it
+     * leaves the wormhole with an unloaded neighbourhood; the load call is what keeps the chunk, and it costs
+     * nothing on a chunk that is already there. A real server found out: a console-built ring gate dialled straight
+     * after its build lost the chunks round its opening, and nothing standing in it could be swept through.
      *
      * <p>Its own method rather than a third level of nesting inside the loop above. Guarding
      * the log line -- which is worth doing, since the line was built on every pass whether or
@@ -211,10 +217,6 @@ public class WorldUtils
     {
         try
         {
-            if (w.isChunkLoaded(chunkX, chunkZ))
-            {
-                return;
-            }
             if (WormholeXTreme.getThisPlugin().isLoggable(Level.FINE))
             {
                 WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, "Pre-loading destination chunk (" + chunkX + "," + chunkZ + ") on: " + w.getName());
