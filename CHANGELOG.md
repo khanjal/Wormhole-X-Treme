@@ -12,6 +12,7 @@ somebody else's release notes, and the record of where this fork came from.
 
 **Releases:**
 
+- [2.0.0 (unreleased)](#200-unreleased)
 - [1.14.0 (unreleased)](#1140-unreleased)
 - [1.13.0 (2026-11-01)](#1130-2026-11-01)
 - [1.12.0 (2026-10-25)](#1120-2026-10-25)
@@ -75,6 +76,10 @@ somebody else's release notes, and the record of where this fork came from.
 - [0.32 (1/26/11)](#032-12611)
 - [0.31 (1/26/11)](#031-12611)
 - [0.3 (1/26/11)](#03-12611)
+
+## 2.0.0 (unreleased)
+
+Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the DHD as a type. Nothing has shipped yet; entries land here as the pieces of [the plan](docs/design/2.0-dhd-as-a-type.md) merge, with an **Upgrading:** note at the top once there is something to upgrade.
 
 ## 1.14.0 (unreleased)
 
