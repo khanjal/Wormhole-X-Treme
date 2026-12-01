@@ -150,6 +150,20 @@ class RingBuildCommandTest
     }
 
     @Test
+    void withNoRingLoadedFourWordsEndingInADhdOptionAreTheCoordinateAttemptTheyAlwaysWere()
+    {
+        when(player.hasPermission("wormhole.config")).thenReturn(true);
+        try (MockedStatic<GatePreviews> previews = mockStatic(GatePreviews.class))
+        {
+            run("gate", "build", "Standard", "Abydos", "world", "dhd=Sign");
+
+            previews.verifyNoInteractions();
+        }
+        verify(player).sendMessage(saying("Those words are not a gate to build at coordinates"));
+        verify(player, never()).sendMessage(saying("/wormhole gate build <shape> [group]"));
+    }
+
+    @Test
     void withNoRingLoadedAVersion2ShapeIsBuiltAsBefore()
     {
         StargateShapeRegistry.getStargateShapes().put("Standard", legacy);
@@ -406,6 +420,31 @@ class RingBuildCommandTest
         assertTrue(offered.containsAll(List.of("Ring5", "Standard", "StandardSignDial")), offered.toString());
         assertEquals(List.of("StandardSignDial"), complete("gate", "build", "StandardS"));
         assertEquals(List.of(), complete("gate", "build", "MinimalS"), "an old name whose ring is not loaded is not offered");
+    }
+
+    @Test
+    void aVersion2PairedShapeIsOfferedByItsOwnSwitchWhileNoRingStandsInForIt()
+    {
+        assertTrue(new File(tempDir, "shapes" + File.separator + "gate").mkdirs());
+        StargateShapeRegistry.getStargateShapes().put("Standard", legacy);
+        StargateShapeRegistry.getStargateShapes().put("StandardSignDial", legacy);
+        try
+        {
+            StargateShapeRegistry.setEnabled("StandardSignDial", false);
+            final List<String> signDialOff = complete("gate", "build", "Standard");
+            assertEquals(List.of("Standard"), signDialOff, "StandardSignDial is off, and Standard on does not turn it on");
+
+            StargateShapeRegistry.setEnabled("StandardSignDial", true);
+            StargateShapeRegistry.setEnabled("Standard", false);
+            final List<String> standardOff = complete("gate", "build", "Standard");
+            assertEquals(List.of("StandardSignDial"), standardOff, "Standard is off, and StandardSignDial on stays on offer");
+        }
+        finally
+        {
+            StargateShapeRegistry.setEnabled("Standard", true);
+            StargateShapeRegistry.setEnabled("StandardSignDial", true);
+            StargateShapeRegistry.getStargateShapes().remove("StandardSignDial");
+        }
     }
 
     @Test

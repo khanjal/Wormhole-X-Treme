@@ -316,6 +316,7 @@ class WormholeXTremePlayerListener implements Listener
         // Their client has the new world's chunks, so what was swept for them in the old one no longer applies.
         StargateManager.forgetSweptLayers(event.getPlayer().getUniqueId());
         com.wormhole_xtreme.wormhole.logic.DhdIntent.clear(event.getPlayer().getUniqueId());
+        StargateManager.finishPlayerBuild(event.getPlayer());
         PortalPresence.refreshPortalVisualsFor(event.getPlayer());
         GatePreviews.forget(event.getPlayer().getUniqueId());
     }

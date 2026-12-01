@@ -338,7 +338,11 @@ public final class GateInteractionHandler
         {
             player.sendMessage(ChatText.error(Messages.get(player, "gate.design.ring-not-found",
                 ChatText.name(ring.getShapeName()))));
+            return null;
         }
+        // Found: the build is done. Until now the choice is kept, so a press that waited or found nothing is
+        // followed by one that searches for the same ring and DHD type.
+        StargateManager.finishPlayerBuild(player);
         return outcome.gate();
     }
 
