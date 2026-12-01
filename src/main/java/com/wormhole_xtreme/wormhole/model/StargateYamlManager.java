@@ -170,6 +170,7 @@ public class StargateYamlManager
         applyOwner(s, ownerIdFrom(map), (String) map.getOrDefault("OwnerName", ""));
         applyNetwork(s, (String) map.getOrDefault("Network", ""));
         applyShape(s, (String) map.getOrDefault("GateShape", ""), name);
+        applyDhdType(s, map.get(DHD_TYPE_KEY));
         s.setGateDialSpin(dialSpinFrom(map.get(DIAL_SPIN_KEY), name));
         s.setGateIrisAnimation(irisAnimationFrom(map.get(IRIS_ANIMATION_KEY), name));
         s.setGateUseCost(useCostFrom(map.get(USE_COST_KEY), name));
@@ -291,6 +292,28 @@ public class StargateYamlManager
                 + "\"; it follows its group and gate-dial-spin.");
         }
         return pattern;
+    }
+
+    /**
+     * The YAML key of the gate's DHD type. Optional: a file without it is inferred, and a build that
+     * does not know the key ignores it (the loader reads named keys from a map).
+     */
+    static final String DHD_TYPE_KEY = "DhdType";
+
+    /**
+     * Sets the DHD type a file records; an absent, empty or non-text value leaves the gate to infer it.
+     *
+     * @param s
+     *            the gate being loaded
+     * @param value
+     *            what the file holds under {@link #DHD_TYPE_KEY}
+     */
+    static void applyDhdType(final Stargate s, final Object value)
+    {
+        if (value instanceof String type && !type.trim().isEmpty())
+        {
+            s.setDhdType(type.trim());
+        }
     }
 
     /**
@@ -486,6 +509,10 @@ public class StargateYamlManager
         map.put("WorldName", s.getGateWorld() != null ? s.getGateWorld().getName() : "");
         map.put("WorldEnvironment", s.getGateWorld() != null ? s.getGateWorld().getEnvironment().toString() : "");
         map.put("GateShape", s.getGateShapeName());
+        if (s.getStoredDhdType() != null)
+        {
+            map.put(DHD_TYPE_KEY, s.getStoredDhdType());
+        }
         if (s.isGateMaterialGroupChosen() && (s.getGateMaterialGroup() != null))
         {
             map.put(MATERIAL_GROUP_KEY, s.getGateMaterialGroup().getName());

@@ -211,6 +211,24 @@ public class StargateManager
         {
             indexBlockLocation(b, s);
         }
+        // The DHD's own blocks, held apart from the frame (plan #46, piece 2).
+        // A DHD block that already belongs to another gate (a button on a neighbour's frame) stays that
+        // gate's: indexing it here would steal it, and removing this gate would then leave it unindexed.
+        final java.util.Set<Location> dhdBlocks = new java.util.LinkedHashSet<>();
+        for (final Location b : s.getDhdBlocks())
+        {
+            if (b.getWorld() == null)
+            {
+                continue;
+            }
+            final Stargate holds = gateAt(b.getWorld(), b.getBlockX(), b.getBlockY(), b.getBlockZ());
+            if (holds == null || holds == s)
+            {
+                indexBlockLocation(b, s);
+                dhdBlocks.add(b);
+            }
+        }
+        s.setIndexedDhdBlocks(dhdBlocks);
         // Index explicit activation-related blocks so player interactions find the gate.
         try
         {
@@ -1426,6 +1444,14 @@ public class StargateManager
         detachFromNetwork(s);
         unindexGateBlocks(s);
         unindexActivationBlocks(s);
+        // Exactly what was indexed, and only where the index still says it is this gate's.
+        for (final Location b : s.takeIndexedDhdBlocks())
+        {
+            if (b.getWorld() != null && gateAt(b.getWorld(), b.getBlockX(), b.getBlockY(), b.getBlockZ()) == s)
+            {
+                unindexBlockLocation(b);
+            }
+        }
     }
 
     /**
