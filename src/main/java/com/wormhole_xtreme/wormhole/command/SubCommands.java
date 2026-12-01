@@ -1739,10 +1739,11 @@ public final class SubCommands
     private static List<String> shapeNames(final String typed, final boolean buildableOnly)
     {
         final String p = typed == null ? "" : typed.toLowerCase(Locale.ROOT);
+        // Rings are shapes a server turns off and builds; the old paired names are only ever built.
         final Stream<String> rings = buildableOnly
             ? Stream.concat(V3ShapeRegistry.getRings().keySet().stream(), ShapeAliases.names().stream()
                 .filter(name -> ShapeAliases.expand(name).alias() != null))
-            : Stream.<String>empty();
+            : V3ShapeRegistry.getRings().keySet().stream();
         return Stream.concat(StargateShapeRegistry.getStargateShapes().keySet().stream(), rings).distinct()
             .filter(name -> !buildableOnly || StargateShapeRegistry.isEnabled(ShapeAliases.ringOf(name)))
             .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(p))

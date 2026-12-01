@@ -44,7 +44,7 @@ class ChevronOrderTest
     private static List<Light> lights(final String name) throws Exception
     {
         final Stargate3DShape shape = new Stargate3DShape(
-            Files.readAllLines(Paths.get("src/main/resources/shapes/gate", name + ".shape")).toArray(new String[0]));
+            Files.readAllLines(Paths.get("src/test/resources/shapes/legacy", name + ".shape")).toArray(new String[0]));
         final List<Light> lights = new ArrayList<>();
         for (int layerIdx = 1; layerIdx < shape.getShapeLayers().size(); layerIdx++)
         {

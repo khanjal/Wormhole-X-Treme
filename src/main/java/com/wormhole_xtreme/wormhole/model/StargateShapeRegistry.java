@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.bukkit.Material;
 
@@ -302,9 +303,32 @@ public final class StargateShapeRegistry
     public static void loadShapes()
     {
         migrateLegacyShapeFolder(legacyShapeDirectory(), shapeDirectory());
-        loadShapes(shapeDirectory());
-        ShippedShapes.updateUntouchedDhds(com.wormhole_xtreme.wormhole.utils.DataLayout.dhdShapes());
-        loadV3Shapes();
+        loadShapes(shapeDirectory(), DataLayout.dhdShapes());
+    }
+
+    /**
+     * Everything startup reads: the version 2 shapes, then the DHD types, then the version 3 rings, and only then the
+     * placeholder, for a server with no shape at all. The placeholder is called {@code Standard}, so it must not be
+     * there to refuse the ring of that name.
+     *
+     * @param rings
+     *            the gate shapes folder
+     * @param dhds
+     *            the DHD types folder
+     */
+    static void loadShapes(final File rings, final File dhds)
+    {
+        loadShapes(rings, false, false);
+        ShippedShapes.restoreMissingDhds(dhds);
+        ShippedShapes.updateUntouchedDhds(dhds);
+        V3ShapeRegistry.load(rings, dhds);
+        if (getStargateShapes().isEmpty() && V3ShapeRegistry.getRings().isEmpty())
+        {
+            putPlaceholder();
+        }
+        // Rings pin materials as version 2 shapes do, so both are known and both are looked at for palettes.
+        rebuildKnownStructureMaterials();
+        reportShapesWithoutMaterialGroup();
     }
 
     /**
@@ -387,6 +411,11 @@ public final class StargateShapeRegistry
      */
     static void loadShapes(final File directory)
     {
+        loadShapes(directory, true, true);
+    }
+
+    private static void loadShapes(final File directory, final boolean withPlaceholder, final boolean withReport)
+    {
         if (!ensureDirectory(directory))
         {
             return;
@@ -398,22 +427,24 @@ public final class StargateShapeRegistry
         readDisabled(new File(directory, DISABLED_FILE));
         readShapesIn(directory);
 
-        if (getStargateShapes().isEmpty())
+        if (withPlaceholder && getStargateShapes().isEmpty())
         {
             getStargateShapes().put("Standard", new StargateShape());
         }
         rebuildKnownStructureMaterials();
         ShapePermissions.declare(getStargateShapes().keySet());
-        reportShapesWithoutMaterialGroup();
+        if (withReport)
+        {
+            reportShapesWithoutMaterialGroup();
+        }
     }
 
-    /**
-     * Loads the version 3 rings and DHD types beside the gate shapes. Done from the startup entry
-     * point only, not from {@link #loadShapes(File)}, which tests point at a folder of their own.
-     */
-    private static void loadV3Shapes()
+    /** A server with no shape at all gets the one-block placeholder, as it always did. */
+    private static void putPlaceholder()
     {
-        V3ShapeRegistry.loadAll();
+        getStargateShapes().put("Standard", new StargateShape());
+        rebuildKnownStructureMaterials();
+        ShapePermissions.declare(getStargateShapes().keySet());
     }
 
     /**
@@ -687,8 +718,9 @@ public final class StargateShapeRegistry
         final ShapeFileValidator.Result result = ShapeFileValidator.validate(lines);
         if (result.isValid() && ShapeHeader.read(lines).isV3())
         {
-            return ShapeFileValidator.Result.unreadable(
-                "a Version=3 shape is checked but not loaded: gate detection does not use it yet");
+            // Rings and DHD types are read together, so one file changing is read with the rest.
+            V3ShapeRegistry.loadAll();
+            return result;
         }
         if (result.isValid())
         {
@@ -710,8 +742,9 @@ public final class StargateShapeRegistry
      */
     private static void reportShapesWithoutMaterialGroup()
     {
-        final List<MaterialGroup> discovered =
-            MaterialGroupRegistry.discoverUndeclaredGroups(getStargateShapes().values());
+        final List<StargateShape> loaded = new ArrayList<>(getStargateShapes().values());
+        loaded.addAll(V3ShapeRegistry.getRings().values());
+        final List<MaterialGroup> discovered = MaterialGroupRegistry.discoverUndeclaredGroups(loaded);
         if (discovered.isEmpty())
         {
             return;
@@ -770,7 +803,8 @@ public final class StargateShapeRegistry
 
     private static void rebuildKnownStructureMaterials()
     {
-        final Set<Material> materials = getStargateShapes().values().stream()
+        final Set<Material> materials = Stream.concat(getStargateShapes().values().stream(),
+                V3ShapeRegistry.getRings().values().stream())
             .map(StargateShape::getShapeStructureMaterial)
             .filter(Objects::nonNull)
             .collect(Collectors.toSet());

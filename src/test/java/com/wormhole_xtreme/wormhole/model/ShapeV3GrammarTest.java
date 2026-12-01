@@ -110,9 +110,13 @@ class ShapeV3GrammarTest
         return problems.stream().anyMatch(p -> java.util.Arrays.stream(words).allMatch(p::contains));
     }
 
+    /** The nine version 2 shapes 1.14 shipped, kept as test resources: the shipped ones are rings now, apart from Minimal. */
+    private static final List<String> VERSION_2_NINE = List.of("Standard.shape", "StandardSignDial.shape", "Minimal.shape",
+        "MinimalSignDial.shape", "Horizontal.shape", "HorizontalSignDial.shape", "Large.shape", "Grand.shape", "Massive.shape");
+
     private static String[] shipped(final String name) throws IOException
     {
-        try (InputStream is = ShapeV3GrammarTest.class.getResourceAsStream("/shapes/gate/" + name))
+        try (InputStream is = ShapeV3GrammarTest.class.getResourceAsStream("/shapes/legacy/" + name))
         {
             assertNotNull(is, name);
             return new String(is.readAllBytes(), StandardCharsets.UTF_8).split("\\r?\\n");
@@ -452,9 +456,9 @@ class ShapeV3GrammarTest
     }
 
     @Test
-    void everyShippedShapeBecomesARingWithTheSameGeometryOnceItsDhdMarkersAreTaken() throws IOException
+    void everyVersion2ShapeBecomesARingWithTheSameGeometryOnceItsDhdMarkersAreTaken() throws IOException
     {
-        for (final String name : ShippedShapes.NAMES)
+        for (final String name : VERSION_2_NINE)
         {
             final String[] v2 = shipped(name);
             final String[] v3Lines = rewriteCells(v2, ShapeV3GrammarTest::notDhdMarker);
@@ -530,9 +534,9 @@ class ShapeV3GrammarTest
     // ---- legacy untouched, validator, factory ---------------------------------------------
 
     @Test
-    void everyShippedShapeIsStillLegacyAndStillLoadsThroughTheFactoryAndPassesTheValidator() throws IOException
+    void everyVersion2ShapeIsStillLegacyAndStillLoadsThroughTheFactoryAndPassesTheValidator() throws IOException
     {
-        for (final String name : ShippedShapes.NAMES)
+        for (final String name : VERSION_2_NINE)
         {
             final String[] lines = shipped(name);
             assertEquals(ShapeKind.LEGACY, ShapeHeader.read(lines).kind(), name);
@@ -570,13 +574,16 @@ class ShapeV3GrammarTest
     }
 
     @Test
-    void aValidVersionThreeShapeIsCheckedButNeverPutInTheGateRegistryByAReload()
+    void aValidVersionThreeShapeIsNeverPutInTheGateRegistryByAReloadAndIsReadByTheVersion3Registry()
     {
-        final ShapeFileValidator.Result result = StargateShapeRegistry.replaceIfValid(ring());
+        try (org.mockito.MockedStatic<V3ShapeRegistry> v3 = org.mockito.Mockito.mockStatic(V3ShapeRegistry.class))
+        {
+            final ShapeFileValidator.Result result = StargateShapeRegistry.replaceIfValid(ring());
 
-        assertFalse(result.isValid());
-        assertTrue(mentions(result.getProblems(), "not loaded"));
-        assertFalse(StargateShapeRegistry.isStargateShape("TestRing"));
+            assertTrue(result.isValid(), result.getProblems().toString());
+            v3.verify(V3ShapeRegistry::loadAll);
+        }
+        assertFalse(StargateShapeRegistry.isStargateShape("TestRing"), "a ring is not a gate shape");
     }
 
     // ---- loaders --------------------------------------------------------------------------
@@ -598,8 +605,8 @@ class ShapeV3GrammarTest
 
         assertFalse(StargateShapeRegistry.isStargateShape("TestRing"), "a ring is not a gate shape yet");
         assertFalse(StargateShapeRegistry.isStargateShape("TestSign"));
-        assertTrue(StargateShapeRegistry.isStargateShape("Standard"), "the shipped shapes are untouched");
-        assertTrue(StargateShapeRegistry.getStargateShapes().size() >= 8);
+        assertTrue(StargateShapeRegistry.isStargateShape("Minimal"), "the shipped version 2 shapes are untouched");
+        assertTrue(StargateShapeRegistry.getStargateShapes().size() >= 2);
     }
 
     @Test

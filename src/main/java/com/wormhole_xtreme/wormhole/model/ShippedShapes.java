@@ -32,27 +32,27 @@ final class ShippedShapes
     /** The bundled shapes, written out when missing and updated when untouched. */
     private static final String GATE_SHAPE = "Gate shape ";
 
-    static final List<String> NAMES = List.of("Standard.shape", "StandardSignDial.shape", "Minimal.shape",
-        "MinimalSignDial.shape", "Horizontal.shape", "HorizontalSignDial.shape",
-        "Large.shape", "Grand.shape", "Massive.shape");
+    static final List<String> NAMES = List.of("Standard.shape", "Minimal.shape", "MinimalSignDial.shape",
+        "Horizontal.shape", "Large.shape", "Grand.shape", "Massive.shape");
+
+    /** The bundled DHD types, kept in {@code shapes/dhd} (plan #46, piece 4). */
+    static final List<String> DHD_NAMES = List.of("Plain.shape", "Sign.shape");
 
     /**
-     * The bundled DHD types, kept in {@code shapes/dhd}. Empty until the shipped shapes switch to
-     * version 3 (plan #46, piece 4): then {@code Plain.shape} and {@code Sign.shape}.
+     * Bundled files that stop being shipped at the switch ({@code StandardSignDial} and {@code HorizontalSignDial}; {@code Minimal}
+     * and {@code MinimalSignDial} stay version 2 files until the owner decides how a one-cell ring is found). An
+     * untouched copy is renamed {@code .old}; an edited one is left alone. The names live on as presets
+     * ({@link ShapeAliases}).
      */
-    static final List<String> DHD_NAMES = List.of();
+    static final List<String> RETIRED_NAMES = List.of("StandardSignDial.shape", "HorizontalSignDial.shape");
 
     /**
-     * Bundled files that stop being shipped at the switch (the three {@code *SignDial} shapes). An
-     * untouched copy is renamed {@code .old}; an edited one is left alone. Empty until the switch.
+     * Bundled files that become {@code Version=3} rings at the switch (not {@code Minimal}: its one frame cell is a lit one, which
+     * the version 3 rules cannot start a search from). A copy on a server that is still
+     * a version 2 file, and is not what was shipped, keeps running as a legacy shape.
      */
-    static final List<String> RETIRED_NAMES = List.of();
-
-    /**
-     * Bundled files that become {@code Version=3} rings at the switch. A copy on a server that is still
-     * a version 2 file, and is not what was shipped, keeps running as a legacy shape. Empty until the switch.
-     */
-    static final List<String> V3_RING_NAMES = List.of();
+    static final List<String> V3_RING_NAMES = List.of("Standard.shape", "Horizontal.shape", "Large.shape", "Grand.shape",
+        "Massive.shape");
 
     /** What the list's lines call a DHD type's file, so it cannot be mistaken for a gate shape of the same name. */
     static final String DHD_KEY_PREFIX = "dhd/";
@@ -130,6 +130,58 @@ final class ShippedShapes
         for (final String name : names)
         {
             updateOne(directory, "dhd", DHD_KEY_PREFIX, name, shipped);
+        }
+    }
+
+    /**
+     * Writes out each bundled DHD type the folder does not have, creating the folder, so a new server and one upgrading
+     * from 1.14 both have them. A file that is there is left for {@link #updateUntouchedDhds} to judge.
+     *
+     * @param directory
+     *            the DHD types folder
+     */
+    static void restoreMissingDhds(final File directory)
+    {
+        restoreMissingDhds(directory, DHD_NAMES);
+    }
+
+    /**
+     * The same, for given names.
+     *
+     * @param directory
+     *            the DHD types folder
+     * @param names
+     *            the bundled DHD files
+     */
+    static void restoreMissingDhds(final File directory, final List<String> names)
+    {
+        if (names.isEmpty())
+        {
+            return;
+        }
+        if (!directory.isDirectory() && !directory.mkdirs())
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not create " + directory.getPath()
+                + "; no DHD types will be written.");
+            return;
+        }
+        for (final String name : names)
+        {
+            final File file = new File(directory, name);
+            final String bundled = bundled("dhd", name);
+            if (file.exists() || bundled == null)
+            {
+                continue;
+            }
+            try
+            {
+                Files.writeString(file.toPath(), bundled, StandardCharsets.UTF_8);
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Restored default DHD type: " + name);
+            }
+            catch (final IOException e)
+            {
+                WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not write DHD type " + name, e);
+            }
         }
     }
 

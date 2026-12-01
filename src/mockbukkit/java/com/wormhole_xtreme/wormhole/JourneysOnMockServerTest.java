@@ -442,7 +442,7 @@ class JourneysOnMockServerTest
     @Test
     void anIrisShutAfterTheDialBouncesTheTraveller()
     {
-        final MockServerSupport.World world = new MockServerSupport.World("irisbounce", 4);
+        final MockServerSupport.World world = new MockServerSupport.World("irisbounce", 6);
         server.addWorld(world);
         final MockServerSupport.Player p = new MockServerSupport.Player(server, "Visitor");
         final MockServerSupport.Player keeper = new MockServerSupport.Player(server, "Keeper");
@@ -578,7 +578,7 @@ class JourneysOnMockServerTest
     @Test
     void aDialSignHungOnAPlacedPreviewDialsOnceTheGateIsCompleted()
     {
-        final MockServerSupport.World world = new MockServerSupport.World("signdial", 4);
+        final MockServerSupport.World world = new MockServerSupport.World("signdial", 6);
         server.addWorld(world);
         final MockServerSupport.Player p = new MockServerSupport.Player(server, "Signer");
         final Stargate first = buildGate(p, world, -40.5, "Aspen", "net=Signs");
@@ -617,7 +617,7 @@ class JourneysOnMockServerTest
     @Test
     void aRedstonePulseDialsTheGateTheSignShows()
     {
-        final MockServerSupport.World world = new MockServerSupport.World("redstone", 4);
+        final MockServerSupport.World world = new MockServerSupport.World("redstone", 6);
         server.addWorld(world);
         final MockServerSupport.Player p = new MockServerSupport.Player(server, "Wirer");
         // A network of their own, away from the other journeys' gates. Relay sorts first, so the

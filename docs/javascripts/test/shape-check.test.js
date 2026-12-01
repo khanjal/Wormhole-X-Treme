@@ -7,7 +7,7 @@ import { parseShape } from "../shape-parser.js";
 import { fromParsed, newShape, editCell, setMarker, setKind, setOrder, withSettings } from "../shape-edit.js";
 import { checkShape } from "../shape-check.js";
 
-const SHAPES = fileURLToPath(new URL("../../../src/main/resources/shapes/gate/", import.meta.url));
+const SHAPES = fileURLToPath(new URL("../../../src/test/resources/shapes/legacy/", import.meta.url));
 
 for (const file of readdirSync(SHAPES).filter((f) => f.endsWith(".shape"))) {
   test(`${file}: a shipped shape has no errors and no warnings`, () => {

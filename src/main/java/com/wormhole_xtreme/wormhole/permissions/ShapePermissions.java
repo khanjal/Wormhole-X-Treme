@@ -186,15 +186,10 @@ public final class ShapePermissions
     /** Whether a player holds the node of any shape loaded. */
     private static boolean holdsAny(final Player player)
     {
-        for (final String name : StargateShapeRegistry.getStargateShapes().keySet())
-        {
-            final String node = buildNode(name);
-            if ((node != null) && player.hasPermission(node))
-            {
-                return true;
-            }
-        }
-        return false;
+        return java.util.stream.Stream.concat(StargateShapeRegistry.getStargateShapes().keySet().stream(),
+                com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().keySet().stream())
+            .map(ShapePermissions::buildNode)
+            .anyMatch(node -> (node != null) && player.hasPermission(node));
     }
 
     /**

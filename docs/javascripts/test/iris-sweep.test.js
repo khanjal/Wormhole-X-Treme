@@ -8,7 +8,7 @@ import {
   STYLES, STEP_CAP, irisCells, openingOrder, closingOrder, irisStateAt, closingArm,
 } from "../iris-sweep.js";
 
-const SHAPES = fileURLToPath(new URL("../../../src/main/resources/shapes/gate/", import.meta.url));
+const SHAPES = fileURLToPath(new URL("../../../src/test/resources/shapes/legacy/", import.meta.url));
 const load = (name) => parseShape(readFileSync(`${SHAPES}${name}.shape`, "utf8"));
 // The upright gates the iris page shows: an opening of one layer.
 const upright = readdirSync(SHAPES).filter((f) => f.endsWith(".shape")).map((f) => f.replace(".shape", ""))

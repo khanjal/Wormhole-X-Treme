@@ -34,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
+import com.wormhole_xtreme.wormhole.model.DhdShape;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
 import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
@@ -445,7 +446,7 @@ class DhdFirstDetectionTest
     {
         load(RING, PLAIN);
         final Stargate3DShape standard = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/Standard.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/Standard.shape")).toArray(new String[0]));
         StargateShapeRegistry.getStargateShapes().put(standard.getShapeName(), standard);
         try
         {
@@ -1357,5 +1358,105 @@ class DhdFirstDetectionTest
 
         assertTrue(layout == null || !GateRederivation.liesOnGate(gate, GateBlueprint.of(small, layout.grid())),
             "a 3 by 3 ring does not fit the bottom row alone");
+    }
+
+    // ---- the shipped rings and DHD types (the switch, piece 4) ---------------------------------
+
+    /**
+     * A world that answers the same way without recording what it was asked: a plain mock records every call, and searching a ring
+     * as big as Massive from each of four sides makes hundreds of thousands, which a test heap cannot hold.
+     */
+    private void useAWorldThatDoesNotRecord()
+    {
+        world = mock(World.class, org.mockito.Mockito.withSettings().stubOnly());
+        when(world.getName()).thenReturn("test");
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
+        {
+            reads.incrementAndGet();
+            return blockAt(inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class), inv.getArgument(2, Integer.class));
+        });
+    }
+
+    /** Where a shipped ring says its DHD goes, a Plain DHD built there is found by the real detector, whichever way it faces. */
+    @Test
+    void everyShippedRingIsFoundFromItsOwnDhdSpotWithAPlainDhdFacingEveryWay() throws Exception
+    {
+        useAWorldThatDoesNotRecord();
+        V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
+        final DhdShape plain = V3ShapeRegistry.getDhds().get("Plain");
+        assertEquals(5, V3ShapeRegistry.getRings().size());
+
+        for (final RingShape ring : V3ShapeRegistry.getRings().values())
+        {
+            assertTrue(ring.hasDhdSpot(), ring.getShapeName() + " names where its DHD goes");
+            for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST})
+            {
+                placed.clear();
+                DhdNegativeCache.clear();
+                DhdRateLimit.clear();
+                final String what = ring.getShapeName() + " looking " + looking;
+                final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, plain, 0, 64, 0, looking,
+                    GateBlueprint.DEFAULT_DHD_DISTANCE).orElseThrow();
+                Block button = null;
+                long frame = 0;
+                for (final GateBlueprint.Cell cell : GateBlueprint.of(ring, at.ring(), plain, at.dhd()))
+                {
+                    if (cell.part() == GateBlueprint.Part.BUTTON)
+                    {
+                        button = blockAt(cell.x(), cell.y(), cell.z());
+                    }
+                    else
+                    {
+                        placed.put(key(cell.x(), cell.y(), cell.z()), cell.dhd() ? Material.STONE : Material.OBSIDIAN);
+                        frame += cell.dhd() ? 0 : 1;
+                    }
+                }
+
+                final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(button, at.dhd().facing(), false);
+
+                assertNotNull(outcome.gate(), what + ": " + outcome.ambiguity());
+                assertEquals(ring.getShapeName(), outcome.gate().getGateShapeName(), what);
+                assertEquals("Plain", outcome.gate().getDhdType(), what);
+                assertEquals(frame, outcome.gate().getGateStructureBlocks().size(), what + ": the whole frame");
+            }
+        }
+    }
+
+    /** The same ring, found at the DHD's default spot, lays back on its gate exactly where it was built. */
+    @Test
+    void aShippedRingIsLaidBackOnItsGateWhereItWasBuilt() throws Exception
+    {
+        useAWorldThatDoesNotRecord();
+        V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
+        final DhdShape plain = V3ShapeRegistry.getDhds().get("Plain");
+
+        for (final RingShape ring : V3ShapeRegistry.getRings().values())
+        {
+            placed.clear();
+            DhdNegativeCache.clear();
+            DhdRateLimit.clear();
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, plain, 0, 64, 0, BlockFace.SOUTH,
+                GateBlueprint.DEFAULT_DHD_DISTANCE).orElseThrow();
+            Block button = null;
+            for (final GateBlueprint.Cell cell : GateBlueprint.of(ring, at.ring(), plain, at.dhd()))
+            {
+                if (cell.part() == GateBlueprint.Part.BUTTON)
+                {
+                    button = blockAt(cell.x(), cell.y(), cell.z());
+                }
+                else
+                {
+                    placed.put(key(cell.x(), cell.y(), cell.z()), cell.dhd() ? Material.STONE : Material.OBSIDIAN);
+                }
+            }
+            final Stargate gate = DhdFirstDetection.detect(button, at.dhd().facing(), false).gate();
+            assertNotNull(gate, ring.getShapeName());
+
+            final GateRederivation.Layout layout = GateRederivation.layoutFor(gate, ring);
+
+            assertNotNull(layout, ring.getShapeName());
+            assertTrue(GateRederivation.liesOnGate(gate, GateBlueprint.of(ring, layout.grid())), ring.getShapeName());
+        }
     }
 }

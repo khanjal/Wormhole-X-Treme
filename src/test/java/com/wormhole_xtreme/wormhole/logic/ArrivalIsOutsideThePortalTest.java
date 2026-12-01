@@ -64,7 +64,7 @@ class ArrivalIsOutsideThePortalTest
      * lying flat rather than an oversight.
      */
     private static final List<String> LANDS_INSIDE =
-        Arrays.asList("Horizontal.shape", "HorizontalSignDial.shape");
+        Arrays.asList("Horizontal.shape");
 
     @Test
     void onlyTheHorizontalShapesLandArrivalsInsideTheirPortal() throws IOException

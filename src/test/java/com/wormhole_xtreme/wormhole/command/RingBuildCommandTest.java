@@ -78,7 +78,7 @@ class RingBuildCommandTest
         when(plugin.getDataFolder()).thenReturn(tempDir);
         PluginTestSupport.install(plugin);
         V3ShapeRegistry.clear();
-        legacy = new Stargate3DShape(Files.readAllLines(Paths.get("src/main/resources/shapes/gate/Standard.shape"))
+        legacy = new Stargate3DShape(Files.readAllLines(Paths.get("src/test/resources/shapes/legacy/Standard.shape"))
             .toArray(new String[0]));
         final Map<String, Object> groups = new LinkedHashMap<>();
         groups.put("Standard", Map.of("structure", "OBSIDIAN", "chevron", "REDSTONE_LAMP"));

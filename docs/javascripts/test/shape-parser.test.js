@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseShape, describeShape } from "../shape-parser.js";
 
-const SHAPES = fileURLToPath(new URL("../../../src/main/resources/shapes/gate/", import.meta.url));
+const SHAPES = fileURLToPath(new URL("../../../src/test/resources/shapes/legacy/", import.meta.url));
 const files = readdirSync(SHAPES).filter((f) => f.endsWith(".shape")).sort();
 const load = (file) => parseShape(readFileSync(SHAPES + file, "utf8"));
 

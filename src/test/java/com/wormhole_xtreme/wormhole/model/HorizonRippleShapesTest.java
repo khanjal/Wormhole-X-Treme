@@ -33,7 +33,7 @@ import com.wormhole_xtreme.wormhole.model.window.WindowShape.Spot;
  */
 class HorizonRippleShapesTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
 
     @AfterEach
     void tearDown() throws ReflectiveOperationException

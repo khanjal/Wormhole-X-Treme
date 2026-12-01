@@ -383,4 +383,44 @@ class ShapePermissionsTest
         }
         assertEquals("wormhole.build-dhd.sign", ShapePermissions.dhdBuildNode("Sign"));
     }
+
+    /**
+     * A rank given only {@code wormhole.build.standard} may start building once Standard is a ring: the nodes a player is
+     * asked for before the gate is known count the loaded rings as well as the version 2 shapes, and rings are declared
+     * to the server like any shape.
+     */
+    @Test
+    void aRankHoldingOnlyARingsNodeCanStartBuildingItAndRingsAreDeclared() throws Exception
+    {
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("ringperm").toFile();
+        final java.io.File rings = new java.io.File(dir, "ring");
+        final java.io.File dhds = new java.io.File(dir, "dhd");
+        rings.mkdirs();
+        dhds.mkdirs();
+        java.nio.file.Files.write(new java.io.File(rings, "Standard.shape").toPath(), java.util.List.of(
+            "Name=Standard", "Version=3", "GateShape=", "", "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]",
+            "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""));
+        final PluginManager manager = mock(PluginManager.class);
+        final Server server = mock(Server.class);
+        when(server.getPluginManager()).thenReturn(manager);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class))
+        {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, dhds);
+
+            verify(manager).addPermission(argThat((Permission p) -> "wormhole.build.standard".equals(p.getName())
+                && p.getDefault() == PermissionDefault.OP));
+            verify(manager).addPermission(argThat((Permission p) -> "wormhole.use.standard".equals(p.getName())));
+        }
+        try
+        {
+            assertTrue(ShapePermissions.mayBuild(playerWith("wormhole.build.standard"), null));
+            assertFalse(ShapePermissions.mayBuild(playerWith("wormhole.build.grand"), null));
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
 }

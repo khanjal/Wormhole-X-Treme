@@ -8,7 +8,7 @@ import {
   PATTERNS, DialSpin, ringCells, dialSchedule, dialStateAt, locksCrossed, wavesShowing, LAST_CHEVRON_PAUSE_TICKS,
 } from "../dial-spin.js";
 
-const SHAPES = fileURLToPath(new URL("../../../src/main/resources/shapes/gate/", import.meta.url));
+const SHAPES = fileURLToPath(new URL("../../../src/test/resources/shapes/legacy/", import.meta.url));
 const load = (name) => parseShape(readFileSync(`${SHAPES}${name}.shape`, "utf8"));
 const spinOf = (shape) => DialSpin.of(ringCells(shape));
 const locks = (shape, pattern, other = false) =>

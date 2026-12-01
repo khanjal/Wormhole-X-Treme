@@ -42,16 +42,17 @@ bStats adds these for every plugin; the plugin sends nothing for them.
 | `gate_ripple` | Gate Ripple | Simple Pie | `on`, `off` |
 | `gate_sounds` | Gate Sounds | Simple Pie | `on`, `off` |
 | `gate_iris_animation` | Iris Animation | Simple Pie | `sweep`, `spiral`, `rows`, `columns`, `instant`, `other` |
-| `gate_shapes` | Gate Shapes | Advanced Pie | `Standard`, `StandardSignDial`, `Minimal`, `MinimalSignDial`, `Horizontal`, `HorizontalSignDial`, `Large`, `Grand`, `Massive`, `custom` |
+| `gate_shapes` | Gate Shapes | Advanced Pie | `Standard`, `Minimal`, `MinimalSignDial`, `Horizontal`, `Large`, `Grand`, `Massive`, `custom` (a gate built from `StandardSignDial` or `HorizontalSignDial` is its ring, with its DHD type in `dhd_types`) |
+| `dhd_types` | DHD Types | Advanced Pie | `Plain`, `Sign`, `custom` |
 | `portal_material` | Portal Material - per gate | Advanced Pie | `water`, `lava`, `nether_portal`, `end_gateway`, `end_portal`, `other`, `unknown` |
 | `gate_material` | Gate Material - per gate | Advanced Pie | the game's block names for the frame, lower case (`obsidian`, `lapis_block`, `nether_bricks`, ...), and `unknown` |
 | `integrations` | Integrations | Advanced Pie | `Vault`, `LuckPerms`, `PlaceholderAPI`, `CoreProtect`, `WorldGuard`, `dynmap`, `BlueMap`, `squaremap`, `Pl3xMap`, `none` |
 
 - **A range** is one of `0`, `1-5`, `6-20`, `21-50`, `51-200`, `200+`.
 - **Simple Pie** charts send one value per server. **Advanced Pie** charts send a name and a
-  count: `gate_shapes`, `portal_material` and `gate_material` count per gate, `integrations` counts each plugin
+  count: `gate_shapes`, `dhd_types`, `portal_material` and `gate_material` count per gate, `integrations` counts each plugin
   once, and sends `none` when there are none, since a chart with no entries is not sent. For the
-  same reason `gate_shapes`, `portal_material` and `gate_material` only count servers with at least one gate, so
+  same reason `gate_shapes`, `dhd_types`, `portal_material` and `gate_material` only count servers with at least one gate, so
   their totals are lower than `servers`.
 - The plugin never sends a name a server chose: a shape that does not ship with it, or a gate with
   no shape, is `custom`, a portal material outside the five is `other`, and an iris animation that

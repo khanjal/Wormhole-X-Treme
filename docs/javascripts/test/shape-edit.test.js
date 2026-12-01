@@ -9,7 +9,7 @@ import {
   addColumn, removeColumn, resize, EditError, History, draftText, readDraft, fileNameFor, customName, backUpUnreadable, nextLightOrder, withSettings,
 } from "../shape-edit.js";
 
-const SHAPES = fileURLToPath(new URL("../../../src/main/resources/shapes/gate/", import.meta.url));
+const SHAPES = fileURLToPath(new URL("../../../src/test/resources/shapes/legacy/", import.meta.url));
 const standard = () => fromParsed(parseShape(readFileSync(`${SHAPES}Standard.shape`, "utf8")));
 
 /** Every cell sits at its own index, and its world position follows from the grid. */

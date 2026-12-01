@@ -1,12 +1,14 @@
 package com.wormhole_xtreme.wormhole.command.handlers;
 
 import java.util.Locale;
+import java.util.stream.Stream;
 
 import org.bukkit.command.CommandSender;
 
 import com.wormhole_xtreme.wormhole.command.SubCommand;
 import com.wormhole_xtreme.wormhole.logic.ShapeFileValidator;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
+import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
 import com.wormhole_xtreme.wormhole.command.CommandHandlerUtils;
 import com.wormhole_xtreme.wormhole.utils.ChatText;
 import com.wormhole_xtreme.wormhole.utils.Messages;
@@ -90,7 +92,8 @@ public class GateShapesCommand implements SubCommand
             sender.sendMessage(ChatText.info(ChatText.usage(sender, "/wormhole gate shapes " + verb + " <name>")));
             return;
         }
-        final String shape = StargateShapeRegistry.getStargateShapes().keySet().stream()
+        final String shape = Stream.concat(StargateShapeRegistry.getStargateShapes().keySet().stream(),
+                V3ShapeRegistry.getRings().keySet().stream())
             .filter(loaded -> loaded.equalsIgnoreCase(name)).findFirst().orElse(null);
         if (shape == null)
         {

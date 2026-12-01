@@ -7,7 +7,7 @@ import { parseShape, ShapeError } from "../shape-parser.js";
 import { fromParsed, newShape, editCell, setMarker, setKind, setOrder } from "../shape-edit.js";
 import { writeShape, cellText } from "../shape-writer.js";
 
-const SHAPES = fileURLToPath(new URL("../../../src/main/resources/shapes/gate/", import.meta.url));
+const SHAPES = fileURLToPath(new URL("../../../src/test/resources/shapes/legacy/", import.meta.url));
 const files = readdirSync(SHAPES).filter((f) => f.endsWith(".shape")).sort();
 const read = (file) => readFileSync(SHAPES + file, "utf8");
 // The rows as written, each cell's parts in a fixed order: the file may say [S:L#1:EP], the writer [S:EP:L#1].

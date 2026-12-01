@@ -79,7 +79,24 @@ somebody else's release notes, and the record of where this fork came from.
 
 ## 2.0.0 (unreleased)
 
-Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the DHD as a type. Nothing has shipped yet; entries land here as the pieces of [the plan](docs/design/2.0-dhd-as-a-type.md) merge, with an **Upgrading:** note at the top once there is something to upgrade.
+Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the DHD as a type. Entries land here as the pieces of [the plan](docs/design/2.0-dhd-as-a-type.md) merge.
+
+**Upgrading: the shipped gate shapes are rings now, and a server that withheld sign gates sets one node.**
+
+- `Standard`, `Horizontal`, `Large`, `Grand` and `Massive` are `Version=3` rings (no DHD cells), and the `Plain` and `Sign` DHD types are written to `shapes/dhd/` at startup. `StandardSignDial` and `HorizontalSignDial` are no longer shipped. `Minimal` and `MinimalSignDial` stay version 2 files for now.
+- An untouched shipped file is replaced at startup and the old one kept as `<name>.shape.old`, as for any updated shape. An edited copy is left exactly where it is, keeps working as a legacy shape with its DHD built in, and is named once in the log; delete or rename it and restart to take the new ring.
+- Gates already built load and work unchanged, and nothing stored is rewritten until the gate is next saved. One saved as `StandardSignDial` or `HorizontalSignDial` loads as its ring with a `Sign` DHD and is saved that way. The old names stay as presets through 2.x (`gate build StandardSignDial` is `Standard` with `dhd=Sign`) and go in 3.0.
+- A server that withheld `wormhole.build.standardsigndial` to keep sign gates from a rank sets `wormhole.build-dhd.sign` to false for it instead. Everyone has `wormhole.build-dhd.<type>` unless it is set false, and `wormhole.build.<ring>` still gates the ring.
+- Build a ring with `gate build <ring>`, or ask for `/wormhole complete <name>`, before pressing its DHD button: the DHD is found first and the ring from it, within 12 blocks, and a press with neither is not searched for a ring.
+- bStats `gate_shapes` counts the rings and a new `dhd_types` pie counts `Plain`, `Sign` and `custom`.
+
+### For server admins
+
+**Changed**
+
+- **The shipped gate shapes are version 3 rings, and the DHD is a type of its own.** `gate build <shape> [group] [dhd=<type>] [dhd-distance=<blocks>]` builds a ring with a `Plain` DHD (a button or lever) or a `Sign` one, so `Large`, `Grand` and `Massive` can have a sign too. The preview, the guide, `gate preview place` and the console build (`dhd=`, `dhd-distance=`) work from a ring and a DHD type; each ring says where its DHD goes, where the old shape had it. See Upgrading.
+- **`wormhole.build-dhd.<type>` lets a rank build with one DHD type** (default true for everyone).
+- **A gate saved under an old paired name loads as its ring and DHD type**, and the names stay as presets through 2.x.
 
 ### Internals
 

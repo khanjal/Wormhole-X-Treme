@@ -216,7 +216,7 @@ class GatePreviewsTest
         // These tests pin the chevrons' and the woosh's timing; the ring's turn has its own test.
         ConfigTestSupport.set(ConfigKeys.GATE_DIAL_SPIN, false);
         standard = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/Standard.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/Standard.shape")).toArray(new String[0]));
 
         world = mock(World.class);
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
@@ -810,7 +810,7 @@ class GatePreviewsTest
     void aSignDialGateIsFinishedWithoutItsSign() throws Exception
     {
         final Stargate3DShape signDial = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/StandardSignDial.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/StandardSignDial.shape")).toArray(new String[0]));
         final List<Cell> cells = GateBlueprint.of(signDial, GateBlueprint.inFrontOf(signDial, 0, 64, 0, BlockFace.NORTH));
         assertTrue(cells.stream().anyMatch(cell -> cell.part() == Part.DIAL_SIGN));
         GatePreviews.show(owner, signDial, null);
@@ -833,7 +833,7 @@ class GatePreviewsTest
     {
         when(owner.getLocale()).thenReturn("qq");
         final Stargate3DShape signDial = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/StandardSignDial.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/StandardSignDial.shape")).toArray(new String[0]));
         GatePreviews.show(owner, signDial, null);
         for (final Cell cell : GateBlueprint.of(signDial, GateBlueprint.inFrontOf(signDial, 0, 64, 0, BlockFace.NORTH)))
         {
@@ -2265,7 +2265,7 @@ class GatePreviewsTest
         obsidianFramesAreFindable();
         detectsAGate();
         final Stargate3DShape signDial = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/StandardSignDial.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/StandardSignDial.shape")).toArray(new String[0]));
         final Cell sign = GateBlueprint.of(signDial, GateBlueprint.inFrontOf(signDial, 0, 64, 0, BlockFace.NORTH))
             .stream().filter(c -> c.part() == Part.DIAL_SIGN).findFirst().orElseThrow();
         GatePreviews.show(owner, signDial, null);
@@ -2923,7 +2923,7 @@ class GatePreviewsTest
     {
         ConfigTestSupport.set(ConfigKeys.GATE_DIAL_SPIN, "UNIVERSE");
         final Stargate3DShape grand = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/Grand.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/Grand.shape")).toArray(new String[0]));
         final List<Cell> cells = GateBlueprint.of(grand, GateBlueprint.inFrontOf(grand, 0, 64, 0, BlockFace.NORTH));
         GatePreviews.show(owner, grand, null);
         final GatePreview preview = GatePreviews.of(owner.getUniqueId()).get(0);
@@ -2956,7 +2956,7 @@ class GatePreviewsTest
     void shuttingAPreviewMidWooshTakesTheWooshBack() throws Exception
     {
         final Stargate3DShape massive = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/Massive.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/Massive.shape")).toArray(new String[0]));
         GatePreviews.show(owner, massive, null);
         final int stages = 2 * GatePreviews.of(owner.getUniqueId()).get(0).lastWoosh();
         assertTrue(stages > 6, "Massive has a long woosh");
@@ -4405,7 +4405,7 @@ class GatePreviewsTest
     void theDialSignIsTurnedToFaceTheBuilderToo() throws Exception
     {
         final Stargate3DShape signDial = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/StandardSignDial.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/StandardSignDial.shape")).toArray(new String[0]));
         final Directional sign = mock(Directional.class);
         when(sign.getFaces()).thenReturn(Set.of(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST));
         GatePreviews.blockData = material -> (material == Material.OAK_WALL_SIGN) ? sign : mock(BlockData.class);
@@ -4439,7 +4439,7 @@ class GatePreviewsTest
     /** Standard with some of its lines changed, as a shape. */
     private static Stargate3DShape standardWith(final UnaryOperator<String> change) throws Exception
     {
-        return new Stargate3DShape(Files.readAllLines(Paths.get("src/main/resources/shapes/gate/Standard.shape"))
+        return new Stargate3DShape(Files.readAllLines(Paths.get("src/test/resources/shapes/legacy/Standard.shape"))
             .stream().map(change).toList().toArray(new String[0]));
     }
 

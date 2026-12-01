@@ -84,7 +84,7 @@ class MetricsSupportTest
                 final Object json = chart.getRequestJsonObject((message, error) -> { throw new AssertionError(message, error); }, true);
                 final String id = chartId(chart);
                 ids.add(id);
-                if (List.of("gate_shapes", "portal_material", "gate_material").contains(id))
+                if (List.of("gate_shapes", "dhd_types", "portal_material", "gate_material").contains(id))
                 {
                     Assertions.assertNull(json, id + " is not sent while there is no gate to count");
                 }
@@ -95,7 +95,7 @@ class MetricsSupportTest
                 }
             }
             assertEquals(List.of("gates", "ring_pairs", "beam_destinations", "mirrors", "gate_dial_spin",
-                "gate_ripple", "gate_sounds", "gate_iris_animation", "gate_shapes",
+                "gate_ripple", "gate_sounds", "gate_iris_animation", "gate_shapes", "dhd_types",
                 "portal_material", "gate_material", "integrations"), ids,
                 "the ids the charts on bstats.org were made with");
 
@@ -172,6 +172,24 @@ class MetricsSupportTest
             gate("Minimal", Material.WATER), gate("Steve's Hideout", Material.WATER),
             gate("Weird", Material.WATER)));
         assertEquals(Map.of("Standard", 2, "Minimal", 1, "custom", 2), counts);
+    }
+
+    /**
+     * A DHD type is counted by its shipped name and every other as custom, for the same reason a shape is:
+     * a server's own DHD file can be called anything.
+     */
+    @Test
+    void dhdTypesAreCountedByNameWhenTheyShipAndAsCustomWhenTheyDoNot()
+    {
+        final Stargate plain = Mockito.mock(Stargate.class);
+        Mockito.when(plain.getDhdType()).thenReturn("Plain");
+        final Stargate sign = Mockito.mock(Stargate.class);
+        Mockito.when(sign.getDhdType()).thenReturn("Sign");
+        final Stargate own = Mockito.mock(Stargate.class);
+        Mockito.when(own.getDhdType()).thenReturn("Steve's Panel");
+
+        assertEquals(Map.of("Plain", 2, "Sign", 1, "custom", 1), MetricsSupport.dhdTypeCounts(List.of(plain, plain, sign, own)));
+        Assertions.assertTrue(MetricsSupport.dhdTypeCounts(List.of()).isEmpty());
     }
 
     /** A gate with no shape is custom rather than a crash. */

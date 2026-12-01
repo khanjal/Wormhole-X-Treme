@@ -1,10 +1,11 @@
 # The name for this shape
 Name=Grand
-# Version 2 of shape files allows for many new things.
-# 3D gates, new format for blocks, woosh and light order etc
-Version=2
+# Version 3 of shape files splits the DHD from the ring. This file is the ring only: the frame,
+# the chevrons, the opening, the woosh and the exits. The DHD that dials it is a type of its own,
+# in shapes/dhd, which the builder places near the ring, so any ring can have any DHD.
+Version=3
 
-# GateShape now needs "Layer" lines
+# GateShape needs "Layer" lines
 # Each Layer requires a #number= and then a newline.
 # Blocks can only be placed into layers.
 # a 2D gate would have only 1 layer.
@@ -23,17 +24,12 @@ Version=2
 #    :N = Block where the name sign will be created. This is optional.
 #    :EP = Block where players teleport in at. The players feet will be on this block.
 #    :EM = Block where minecarts teleport in at. The minecart wheels will be on this block.
-#    :A = Block where the activation switch is attached to. 1 per gate!
-#           The only restriction is that the block that faces it must be "I" (so nothing is in the way)
-#           The switch will face in the positive layer direction.
-#           In this example the switch will face towards where layer 3 would be (if there was a 3rd layer) 
-#    :D = Block the sign dialer hangs from. Only 1 per gate!
-#           The only restriction is that the block that faces it must be "I" (so nothing is in the way)
-#           This block is not required. A gate with a sign hung here dials what the sign shows
-#           when its button is pressed. Without one, the button lights the gate and waits for /dial.
-#    :IA = Iris Activation Switch - Not required unless you want to be able to place an Iris on the gate.
+#    :DHD = Where a DHD is drawn by the preview and the build guide: the block the DHD's
+#           button holder stands on, in the layer where it stands. This is optional; detection
+#           does not need it, since a DHD may stand anywhere within its range of the ring. A
+#           ring that names a spot wins a tie against one that does not.
 #
-#    IA, D, N, and A cannot be the same block, and none of those can contain W
+#    This file has no :A, :D, :IA or redstone cells: they belong to the DHD type.
 #
 #   --- There can be many of these per gate -- (Currently no restriction)
 #    :L = Blocks that will light when gate is activated
@@ -44,18 +40,9 @@ Version=2
 #       Use [C:L] instead if you want to require the chevron material.
 #    :W = Blocks that will woosh when gate is activated
 #       Optionally you may add a #number after W to indicate the order it wooshes in.
-#       Defaults to 1 if there is no # and the wait between numbers is configurable below. 
-#       After all #s are active it removes them in reverse order but 
-#       if a block is [P:W] the block will stay as portal material until gate is shutdown. 
-#
-#    Redstone Blocks: 
-#   --- There can only be 1 of each of these per gate, and they can-not occupy the same block as anything else ---
-#    [RD] = Redstone activation block. A redstone charge next to this block will activate the gate.
-#           This block requires a :D block for targetting. This block should be on top of a [S] block.
-#    [RS] = Redstone sign dialer cycle block. A redstone charge next to this block will cycle sign targets.
-#           This block requires a :D block for targetting. This block should be on top of a [S] block.
-#    [RA] = Redstone gate Activated block. This block will provide redstone charge when the gate is activated.
-#           This block should be on top of a [S] block.
+#       Defaults to 1 if there is no # and the wait between numbers is configurable below.
+#       After all #s are active it removes them in reverse order but
+#       if a block is [P:W] the block will stay as portal material until gate is shutdown.
 
 GateShape=
 
@@ -320,8 +307,8 @@ Layer#11=
 [I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I]
 [I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I]
 [I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I]
-[I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][S:A][I][I][I][I][I][I]
-[I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][S:IA][I][I][I][I][I][I]
+[I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I:DHD][I][I][I][I][I][I]
+[I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I]
 [I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I][I]
 
 # Number of ticks to wait before activating each # of the woosh. 1 tick = ~50ms
@@ -337,6 +324,3 @@ LIGHT_TICKS = 15;
 # PORTAL_MATERIAL, IRIS_MATERIAL, STARGATE_MATERIAL or ACTIVE_MATERIAL here. An explicit
 # value outranks the material group, so use it only when the shape really does need to
 # look a particular way regardless of palette.
-
-# Redstone activated is the parameter to allow redstone to/from redstone locations.
-REDSTONE_ACTIVATED=FALSE

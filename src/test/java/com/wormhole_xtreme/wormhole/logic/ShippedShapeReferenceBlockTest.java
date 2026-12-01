@@ -43,7 +43,7 @@ import org.junit.jupiter.api.Test;
 class ShippedShapeReferenceBlockTest
 {
     /** Where the shipped shapes live in the source tree. */
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
 
     /** How many shapes ship. A glob that silently matched nothing would pass every test below. */
     private static final int SHIPPED_COUNT = 9;

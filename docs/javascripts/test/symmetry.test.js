@@ -8,7 +8,7 @@ import { fromParsed, newShape, cellAt, editCells, setKind, setOrder, setMarker, 
 import { MODES, flip, images, sourceOf, isSource, sourceSize, mirrorableMarkers, mirrorLayers, targets, holdsSingle, singlesHeld, newIssues } from "../symmetry.js";
 import { checkShape } from "../shape-check.js";
 
-const SHAPES = fileURLToPath(new URL("../../../src/main/resources/shapes/gate/", import.meta.url));
+const SHAPES = fileURLToPath(new URL("../../../src/test/resources/shapes/legacy/", import.meta.url));
 const shipped = (file) => fromParsed(parseShape(readFileSync(`${SHAPES}${file}.shape`, "utf8"))).shape;
 const sorted = (pairs) => pairs.map(String).sort();
 

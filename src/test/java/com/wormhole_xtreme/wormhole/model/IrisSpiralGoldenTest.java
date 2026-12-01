@@ -44,7 +44,7 @@ import com.wormhole_xtreme.wormhole.logic.GateGrid;
  */
 class IrisSpiralGoldenTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
     private static final Path GOLDEN = Paths.get("src/test/resources/iris/spiral-golden.txt");
     private static final List<String> SHAPES = List.of("Standard", "Large", "Massive", "Grand");
 
