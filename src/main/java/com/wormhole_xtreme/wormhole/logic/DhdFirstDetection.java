@@ -358,12 +358,64 @@ public final class DhdFirstDetection
         DhdNegativeCache.blockChanged(world, x, y, z, Math.max(DhdNegativeCache.SPAN, DhdRange.MAX + ringReach));
     }
 
-    private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly,
-        final Stargate existing)
+    /**
+     * Finds the gate that standing a given ring made, and no other: the ring is the only one tried, and the
+     * frame it finds must be exactly the one given. For placing a preview, which knows what it built; another
+     * ring nearby cannot make it ambiguous or give a different gate.
+     *
+     * @param button
+     *            the DHD button just placed
+     * @param facing
+     *            the way it faces
+     * @param ring
+     *            the ring that was placed
+     * @param frame
+     *            the keys ({@code x,y,z}) of the ring's frame and chevron blocks as placed
+     * @param dhdType
+     *            the DHD type that was placed, the only one tried; null for any
+     * @param ringFacing
+     *            the way the ring was placed facing, which decides for a symmetric ring; null for any
+     * @return the outcome; never null
+     */
+    public static Outcome detectExact(final Block button, final BlockFace facing, final RingShape ring, final Set<String> frame,
+        final String dhdType, final BlockFace ringFacing)
     {
-        final Map<String, RingShape> rings = V3ShapeRegistry.getRings();
-        final Map<String, DhdShape> dhds = V3ShapeRegistry.getDhds();
-        if (rings.isEmpty() || dhds.isEmpty() || clicked == null || facing == null)
+        final DhdShape type = dhdType == null ? null : V3ShapeRegistry.getDhds().get(dhdType);
+        if (dhdType != null && type == null)
+        {
+            // A type that is not loaded is not "any type": refuse, and say why, rather than search wider.
+            return new Outcome(null, "The DHD type \"" + dhdType + "\" is not loaded, so the gate cannot be found from it.");
+        }
+        final Map<String, DhdShape> dhds = type != null ? Map.of(type.getName(), type) : V3ShapeRegistry.getDhds();
+        return detect(button, facing, new Scope(false, null, Map.of(ring.getShapeName(), ring), dhds, new Exact(frame, ringFacing)));
+    }
+
+    /** A frame and ring facing a found gate must have exactly, for a preview that knows what it built; none for any. */
+    private record Exact(Set<String> frame, BlockFace facing)
+    {
+        static final Exact ANY = new Exact(null, null);
+
+        boolean allows(final Placement placement)
+        {
+            return (frame == null || frame.equals(placement.frame())) && (facing == null || facing == placement.grid().facing());
+        }
+    }
+
+    /** What a detection may look at: the shapes it tries, the gate it re-reads if any, and what it must find. */
+    private record Scope(boolean enabledOnly, Stargate existing, Map<String, RingShape> rings, Map<String, DhdShape> dhds,
+        Exact exact)
+    {
+    }
+
+    private static Outcome detect(final Block clicked, final BlockFace facing, final boolean enabledOnly, final Stargate existing)
+    {
+        return detect(clicked, facing,
+            new Scope(enabledOnly, existing, V3ShapeRegistry.getRings(), V3ShapeRegistry.getDhds(), Exact.ANY));
+    }
+
+    private static Outcome detect(final Block clicked, final BlockFace facing, final Scope scope)
+    {
+        if (scope.rings().isEmpty() || scope.dhds().isEmpty() || clicked == null || facing == null)
         {
             return Outcome.NONE;
         }
@@ -377,15 +429,17 @@ public final class DhdFirstDetection
         {
             return Outcome.NONE;
         }
-        if (existing == null && DhdNegativeCache.missed(world, holder.getX(), holder.getY(), holder.getZ(), facing))
+        final boolean memo = scope.existing() == null && scope.exact() == Exact.ANY;
+        if (memo && DhdNegativeCache.missed(world, holder.getX(), holder.getY(), holder.getZ(), facing))
         {
             return Outcome.NONE;
         }
-        final ReadBudget budget = new ReadBudget(readBudget);
         Outcome outcome;
         try
         {
-            outcome = search(new Search(world, clicked, holder, existing, budget), facing, enabledOnly, rings.values(), dhds.values());
+            final Search found = new Search(world, clicked, holder, scope.existing(), new ReadBudget(readBudget));
+            found.exact = scope.exact();
+            outcome = search(found, facing, scope.enabledOnly(), scope.rings().values(), scope.dhds().values());
         }
         catch (final ReadBudget.Exceeded spent)
         {
@@ -393,7 +447,7 @@ public final class DhdFirstDetection
             outcome = new Outcome(null, "Too many blocks stand around that DHD to read in one go; clear some of the "
                 + "stray blocks nearby, or build the gate away from them.");
         }
-        if (existing == null && outcome.gate() == null && outcome.ambiguity() == null)
+        if (memo && outcome.gate() == null && outcome.ambiguity() == null)
         {
             DhdNegativeCache.remember(world, holder.getX(), holder.getY(), holder.getZ(), facing);
         }
@@ -409,6 +463,7 @@ public final class DhdFirstDetection
         final Stargate existing;
         final ReadBudget budget;
         DhdMatch dhd;
+        Exact exact = Exact.ANY;
         int range;
         int radius;
         Set<String> dhdCells;
@@ -852,7 +907,7 @@ public final class DhdFirstDetection
             return false;
         }
         final Placement placement = tryPlace(s, ring, grid, anchor);
-        if (placement != null)
+        if (placement != null && s.exact.allows(placement))
         {
             keep(s, found, ring.getShapeName() + "|" + placement.frame(), placement);
         }

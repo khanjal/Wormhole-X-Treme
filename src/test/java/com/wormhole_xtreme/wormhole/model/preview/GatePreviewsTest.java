@@ -88,6 +88,7 @@ import com.wormhole_xtreme.wormhole.logic.DialSpin;
 import com.wormhole_xtreme.wormhole.logic.DialSpinPattern;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Cell;
+import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Palette;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Part;
 import com.wormhole_xtreme.wormhole.logic.GateGrid;
 import com.wormhole_xtreme.wormhole.model.GateSounds;
@@ -219,6 +220,8 @@ class GatePreviewsTest
 
         world = mock(World.class);
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.getMinHeight()).thenReturn(-64);
+        when(world.getMaxHeight()).thenReturn(320);
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
         {
             final Block block = mock(Block.class);
@@ -5387,5 +5390,529 @@ class GatePreviewsTest
         finishIrisSweep();
 
         assertTrue(wormholeSendsAlong(aside, -1) > 0, "the wormhole is a block behind the ring for them");
+    }
+
+    /**
+     * A version 3 ring and its DHD are built as one: the ring's frame, the DHD's frame and then the button,
+     * the opening left empty, and the gate found from the button, with the ring as the shape asked.
+     */
+    @Test
+    void placingARingBuildsItsFrameAndItsDhdAndFindsTheGateFromTheButton()
+    {
+        obsidianFramesAreFindable();
+        final Stargate gate = mock(Stargate.class);
+        final List<Object[]> ringSearches = new ArrayList<>();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+        {
+            ringSearches.add(new Object[] { button, facing, ringShape, frame, dhdType, ringFacing });
+            return new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(gate, null);
+        };
+        final com.wormhole_xtreme.wormhole.model.RingShape ring = new com.wormhole_xtreme.wormhole.model.RingShape(new String[] {
+            "Name=Ring5", "Version=3", "GateShape=", "",
+            "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""});
+        final com.wormhole_xtreme.wormhole.model.DhdShape dhd = new com.wormhole_xtreme.wormhole.model.DhdShape(new String[] {
+            "Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"});
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.NORTH, 4).orElseThrow();
+        final List<Cell> cells = GateBlueprint.of(ring, at.ring(), dhd, at.dhd());
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.PLACED, placed.outcome());
+        assertEquals(gate, placed.gate());
+        assertEquals(cells.stream().map(c -> List.of(c.x(), c.y(), c.z())).toList(), written,
+            "the ring's frame, the DHD's holder and then the button");
+        for (final Cell cell : cells)
+        {
+            assertEquals((cell.part() == Part.BUTTON) ? Material.STONE_BUTTON : Material.OBSIDIAN,
+                standing.get(List.of(cell.x(), cell.y(), cell.z())), cell.toString());
+        }
+        assertEquals(0, detected.size(), "a ring is not looked for by the version 2 detector");
+        assertEquals(1, ringSearches.size());
+        assertEquals("Plain", ringSearches.get(0)[4], "the DHD type that was placed is the one looked for");
+        assertEquals(at.ring().facing(), ringSearches.get(0)[5], "and the facing it was placed with decides");
+        assertEquals(placed.button(), ringSearches.get(0)[0]);
+        assertEquals(at.ring().facing(), ringSearches.get(0)[1], "the button faces the way the ring does");
+        assertEquals(ring, ringSearches.get(0)[2]);
+        assertEquals(cells.stream().filter(c -> !c.dhd() && c.part() == Part.FRAME)
+            .map(c -> c.x() + "," + c.y() + "," + c.z()).collect(java.util.stream.Collectors.toSet()), ringSearches.get(0)[3],
+            "asked for exactly the frame that was placed");
+        assertTrue(spawned.isEmpty(), "nothing drawn");
+    }
+
+    private static final String[] E2E_RING = {
+        "Name=Ring5", "Version=3", "GateShape=", "",
+        "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", "",
+        "Layer#2=", "[I][I][I][I][I]", "[I][I:W#1][I:W#1][I:W#1][I]", "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]", "[I][I][I][I][I]", ""};
+
+    /** A ring three layers deep, the third a frame-only layer, which no DHD guess may take for its own. */
+    private static final String[] E2E_DEEP = {
+        "Name=Deep", "Version=3", "GateShape=", "",
+        "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", "",
+        "Layer#2=", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "",
+        "Layer#3=", "[S][S][S][S][S]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", "[I][I][I][I][I]", ""};
+
+    /** Lit cells ([S:L#n]) built in the chevron material the ring pins. */
+    private static final String[] E2E_LIT = {
+        "Name=Lit", "Version=3", "CHEVRON_MATERIAL=REDSTONE_LAMP", "GateShape=", "",
+        "Layer#1=", "[S][S:L#1][S][S:L#2][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""};
+
+    /** A ring that says its DHD stands at a corner of its own plane, so either facing sees the DHD beside it. */
+    private static final String[] E2E_ROUND = {
+        "Name=Round", "Version=3", "GateShape=", "",
+        "Layer#1=", "[I:DHD][S][S][S][I]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[I][S][S:EP][S][I]", ""};
+
+    private static final String[] E2E_PLAIN = {"Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"};
+
+    private static final String[] E2E_SIGN = {"Name=Sign", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"};
+
+    private void loadVersionThree() throws Exception
+    {
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("v3place").toFile();
+        final java.io.File rings = new java.io.File(dir, "gate");
+        final java.io.File dhds = new java.io.File(dir, "dhd");
+        org.junit.jupiter.api.Assertions.assertTrue(rings.mkdirs() && dhds.mkdirs());
+        java.nio.file.Files.write(new java.io.File(rings, "Ring5.shape").toPath(), List.of(E2E_RING));
+        java.nio.file.Files.write(new java.io.File(rings, "Deep.shape").toPath(), List.of(E2E_DEEP));
+        java.nio.file.Files.write(new java.io.File(rings, "Lit.shape").toPath(), List.of(E2E_LIT));
+        java.nio.file.Files.write(new java.io.File(rings, "Round.shape").toPath(), List.of(E2E_ROUND));
+        java.nio.file.Files.write(new java.io.File(dhds, "Plain.shape").toPath(), List.of(E2E_PLAIN));
+        java.nio.file.Files.write(new java.io.File(dhds, "Sign.shape").toPath(), List.of(E2E_SIGN));
+        com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, dhds);
+        final Switch wall = mock(Switch.class);
+        when(wall.getAttachedFace()).thenReturn(FaceAttachable.AttachedFace.WALL);
+        when(wall.getFaces()).thenReturn(Set.of(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST));
+        data.put(Material.STONE_BUTTON, wall);
+        // A search reads tens of thousands of blocks, and a Mockito mock for each is far too slow: these tests
+        // read the world through light blocks that answer from the same map.
+        when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
+            lightBlock(world, inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class), inv.getArgument(2, Integer.class)));
+    }
+
+    /**
+     * A world that answers from the same map without recording: a plain mock records every call it takes, and a search
+     * makes hundreds of thousands, which a static seam then keeps alive for the rest of the run.
+     */
+    private World lightWorld()
+    {
+        final WorldBorder border = mock(WorldBorder.class);
+        when(border.isInside(any(Location.class))).thenReturn(true);
+        // stubOnly: nothing is recorded, so a search's hundreds of thousands of calls are not kept alive.
+        return mock(World.class, org.mockito.Mockito.withSettings().stubOnly().defaultAnswer(call ->
+        {
+            final Object[] args = call.getArguments();
+            return switch (call.getMethod().getName())
+            {
+                case "getBlockAt" -> lightBlock((World) call.getMock(), (Integer) args[0], (Integer) args[1], (Integer) args[2]);
+                case "isChunkLoaded" -> true;
+                case "getMinHeight" -> -64;
+                case "getMaxHeight" -> 320;
+                case "getWorldBorder" -> border;
+                case "getName" -> "light";
+                default -> null;
+            };
+        }));
+    }
+
+    private Block lightBlock(final World in, final int x, final int y, final int z)
+    {
+        final List<Integer> at = List.of(x, y, z);
+        return (Block) java.lang.reflect.Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[] {Block.class},
+            (proxy, method, args) -> switch (method.getName())
+            {
+                case "getX" -> x;
+                case "getY" -> y;
+                case "getZ" -> z;
+                case "getWorld" -> in;
+                case "getLocation" -> new Location(in, x, y, z);
+                case "getType" -> standing.getOrDefault(at, Material.AIR);
+                case "getBlockData" -> GatePreviews.blockData.apply(standing.getOrDefault(at, Material.AIR));
+                case "setBlockData" ->
+                {
+                    if (failWrites.contains(written.size() + 1))
+                    {
+                        written.add(at);
+                        throw failWriteWith;
+                    }
+                    data.forEach((material, shown) ->
+                    {
+                        if (shown == args[0])
+                        {
+                            standing.put(at, material);
+                        }
+                    });
+                    written.add(at);
+                    yield null;
+                }
+                case "getRelative" ->
+                {
+                    final BlockFace face = (BlockFace) args[0];
+                    yield in.getBlockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
+                }
+                case "hashCode" -> at.hashCode();
+                case "equals" -> args[0] instanceof Block other && other.getX() == x && other.getY() == y && other.getZ() == z;
+                case "toString" -> "Block" + at;
+                default -> null;
+            });
+    }
+
+    /**
+     * Each ring, with each DHD type, facing each way, is placed for real and found again by the real detector:
+     * the frame (every layer of it), the DHD's holder, the button and, for a sign type, the sign.
+     */
+    @Test
+    void everyRingWithEveryDhdTypeFacingEveryWayIsPlacedAndFoundByTheRealDetector() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final World light = lightWorld();
+        final Switch wall = (Switch) data.get(Material.STONE_BUTTON);
+        final org.bukkit.block.data.type.WallSign signData = mock(org.bukkit.block.data.type.WallSign.class);
+        when(signData.getFaces()).thenReturn(Set.of(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST));
+        data.put(GateBlueprint.Palette.of(com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5"), null).sign(),
+            signData);
+        for (final String ringName : new String[] {"Ring5", "Deep", "Lit"})
+        {
+            for (final String dhdName : new String[] {"Plain", "Sign"})
+            {
+                for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST})
+                {
+                    standing.clear();
+                    written.clear();
+                    final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get(ringName);
+                    final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get(dhdName);
+                    final String what = ringName + " + " + dhdName + " looking " + looking;
+                    final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
+
+                    final GatePreviews.Placed placed = GatePreviews.placeRingAt(light, ring, dhd, null, at);
+
+                    assertEquals(GatePreviews.Outcome.PLACED, placed.outcome(), what);
+                    assertEquals(dhdName, placed.gate().getDhdType(), what);
+                    assertEquals(ringName, placed.gate().getGateShapeName(), what);
+                    assertEquals(GateBlueprint.of(ring, at.ring()).stream().filter(c -> c.part() == Part.FRAME || c.part() == Part.CHEVRON).count(),
+                        placed.gate().getGateStructureBlocks().size(), what + ": the whole frame, every layer");
+                    // The button, and a sign DHD's sign, are turned to face the way the ring does: the proxy world does
+                    // not read facing back, so the data they were given is checked.
+                    verify(wall, Mockito.atLeastOnce()).setFacing(at.ring().facing());
+                    if ("Sign".equals(dhdName))
+                    {
+                        verify(signData, Mockito.atLeastOnce()).setFacing(at.ring().facing());
+                    }
+                    if ("Lit".equals(ringName))
+                    {
+                        assertTrue(standing.containsValue(Material.REDSTONE_LAMP), what + ": the lit cells were built as chevrons");
+                    }
+                }
+            }
+        }
+    }
+
+    /** A ring whose DHD stands in its own plane faces the way it was placed, which no frame can tell. */
+    @Test
+    void aDhdInTheRingsOwnPlaneFindsTheFacingTheRingWasPlacedWith() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Round");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final World light = lightWorld();
+        for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST})
+        {
+            standing.clear();
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
+            final GatePreviews.Placed placed = GatePreviews.placeRingAt(light, ring, dhd, null, at);
+            assertEquals(GatePreviews.Outcome.PLACED, placed.outcome(), looking.toString());
+            assertEquals(at.ring().facing(), placed.gate().getGateFacing(), looking.toString());
+        }
+    }
+
+    /** A detector that throws leaves nothing behind. */
+    @Test
+    void aSearchThatThrowsStillPutsTheRingBack() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+        {
+            throw new IllegalStateException("the search broke");
+        };
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(world, ring, dhd, null, at));
+
+        assertFalse(written.isEmpty());
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "every block is air again: " + standing);
+    }
+
+    /** The numbers of the block writes that throw, counting every write, and what each throws. */
+    private final Set<Integer> failWrites = new java.util.HashSet<>();
+    private Throwable failWriteWith = new IllegalStateException("this block could not be written");
+
+    /** Something that throws while the ring is being built, not only while it is searched for, leaves nothing standing. */
+    @Test
+    void aFailureWhileBuildingTheRingPutsBackWhatWasAlreadyPlaced() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        failWrites.add(5);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertTrue(written.size() > 5, "blocks were placed before it failed, and taken back after");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and all are air again: " + standing);
+    }
+
+    /** An undo step that throws does not stop the steps after it from running, and is reported once they have. */
+    @Test
+    void anUndoStepThatThrowsDoesNotStopTheOthers() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        // The placing writes every block once; the second write after that is the second undo step's.
+        failWrites.add(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size() + 2);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertEquals(1, standing.values().stream().filter(m -> m != Material.AIR).count(),
+            "only the block whose own step failed is left: " + standing);
+    }
+
+    /** A great many undo steps are run by a loop, not a recursion that could overflow the stack with blocks still standing. */
+    @Test
+    void aGreatManyUndoStepsAreAllRunWithoutDeepRecursion()
+    {
+        final int steps = 200_000;
+        final int[] ran = {0};
+        final List<Runnable> undo = new ArrayList<>();
+        for (int i = 0; i < steps; i++)
+        {
+            final int n = i;
+            undo.add(() ->
+            {
+                ran[0]++;
+                if (n == 1_000 || n == 150_000)
+                {
+                    throw new IllegalStateException("step " + n);
+                }
+            });
+        }
+
+        final IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> PreviewPlacer.takeBack(undo, null, true));
+
+        assertEquals(steps, ran[0], "every step ran");
+        assertEquals("step 150000", thrown.getMessage(), "the first failure (steps run last first) is the one thrown");
+        assertEquals(1, thrown.getSuppressed().length);
+    }
+
+    /** An Error from an undo step is not swallowed, and the steps after it still run. */
+    @Test
+    void anErrorFromAnUndoStepStillPropagatesAfterTheOtherStepsRun() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        failWriteWith = new AssertionError("an undo step failed hard");
+        failWrites.add(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size() + 2);
+
+        final AssertionError thrown = org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertSame(failWriteWith, thrown);
+        assertEquals(1, standing.values().stream().filter(m -> m != Material.AIR).count(),
+            "the steps after the one that failed still ran: " + standing);
+    }
+
+    /** An undo step that throws the very exception already in flight does not stop the loop. */
+    @Test
+    void anUndoStepThrowingTheExceptionAlreadyInFlightDoesNotStopTheLoop() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        // The fifth write fails and so does the seventh, which is an undo step: with the same exception.
+        failWrites.add(5);
+        failWrites.add(7);
+
+        final IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> GatePreviews.placeRingAt(light, ring, dhd, null, at));
+
+        assertSame(failWriteWith, thrown);
+        assertEquals(1, standing.values().stream().filter(m -> m != Material.AIR).count(),
+            "all the other steps ran: " + standing);
+    }
+
+    /** A ring over a gate with no button is taken back, not left standing as stray blocks. */
+    @Test
+    void aRingOverAGateWithNoButtonIsTakenBack() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final World light = lightWorld();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+        final List<Cell> cells = new ArrayList<>(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()));
+        cells.removeIf(c -> c.part() == Part.BUTTON);
+        final GatePreview preview = new GatePreview(light, ring, at.ring(), Palette.of(ring, null), cells,
+            GateBlueprint.openingOf(ring, at.ring()), GateBlueprint.wooshOf(ring, at.ring()));
+        preview.dhdType(dhd.getName());
+        final var first = cells.get(0);
+        final Stargate there = mock(Stargate.class);
+        GatePreviews.occupied = (w, x, y, z) -> x == first.x() && y == first.y() && z == first.z();
+        GatePreviews.gateAt = (w, x, y, z) -> there;
+
+        final GatePreviews.Placed placed = PreviewPlacer.place(preview, true);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertFalse(written.isEmpty(), "blocks were placed");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and taken back: " + standing);
+    }
+
+    /** What was placed and taken back is told to CoreProtect as a removal, and what stood there as a placement. */
+    @Test
+    void takingTheRingBackIsLoggedToCoreProtect() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        ConfigTestSupport.set(ConfigKeys.COREPROTECT_ENABLED, true);
+        final List<String> logged = new ArrayList<>();
+        com.wormhole_xtreme.wormhole.plugin.CoreProtectLog.setSinkForTest(
+            (placed, user, at, type, blockData) -> logged.add((placed ? "placed " : "removed ") + type));
+        try
+        {
+            final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+            final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+            GatePreviews.placeRingAt(lightWorld(), ring, dhd, null, at);
+
+            final long removedCount = logged.stream().filter(l -> l.startsWith("removed")).count();
+            assertEquals(GateBlueprint.of(ring, at.ring(), dhd, at.dhd()).size(), removedCount,
+                "every block that was placed is logged as removed: " + logged);
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.plugin.CoreProtectLog.setSinkForTest(null);
+        }
+    }
+
+    /** A ring that was built and not found is put back as it was. */
+    @Test
+    void aRingThatIsNotFoundAfterBuildingIsRemovedAgain() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertFalse(written.isEmpty(), "blocks were placed");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and every one is air again: " + standing);
+    }
+
+    /** A ring with lit cells in the chevron material, built and not found, leaves every block as it was. */
+    @Test
+    void aLitRingThatIsNotFoundAfterBuildingIsTakenBackExactly() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, null);
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Lit");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertFalse(written.isEmpty(), "blocks were placed");
+        assertTrue(standing.values().stream().allMatch(m -> m == Material.AIR), "and all of it is air again: " + standing);
+    }
+
+    /** What the detector says about ambiguity is kept, not thrown away. */
+    @Test
+    void anAmbiguityTheDetectorReportsIsCarriedToTheCaller() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        GatePreviews.ringDetector = (button, facing, ringShape, frame, dhdType, ringFacing) ->
+            new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(null, "Two gates are equally near");
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, null, at);
+
+        assertEquals(GatePreviews.Outcome.NOT_FOUND, placed.outcome());
+        assertEquals(List.of("Two gates are equally near"), placed.inTheWay());
+    }
+
+    /** Nothing is placed when a chunk the search needs, or the world's height, rules the ring out. */
+    @Test
+    void aRingThatCannotBeFoundAfterwardsIsRefusedBeforeOneBlockIsPlaced() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 4).orElseThrow();
+
+        when(world.isChunkLoaded(org.mockito.ArgumentMatchers.eq(-2), anyInt())).thenReturn(false);   // beyond the ring's own cells
+        assertEquals(GatePreviews.Outcome.NOT_LOADED, GatePreviews.placeRingAt(world, ring, dhd, null, at).outcome());
+        assertTrue(written.isEmpty(), "no block was placed");
+
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.getMaxHeight()).thenReturn(66);
+        assertEquals(GatePreviews.Outcome.OUTSIDE_BORDER, GatePreviews.placeRingAt(world, ring, dhd, null, at).outcome());
+        assertTrue(written.isEmpty(), "nor above the world");
+    }
+
+    /** A symmetric ring faces the way it was placed, not whichever facing the search met first. */
+    @Test
+    void thePlacedFacingDecidesForASymmetricRing() throws Exception
+    {
+        obsidianFramesAreFindable();
+        loadVersionThree();
+        final var ring = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5");
+        final var dhd = com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getDhds().get("Plain");
+        final World light = lightWorld();
+        for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.SOUTH})
+        {
+            standing.clear();
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, dhd, 0, 64, 0, looking, 4).orElseThrow();
+            final GatePreviews.Placed placed = GatePreviews.placeRingAt(light, ring, dhd, null, at);
+            assertEquals(at.ring().facing(), placed.gate().getGateFacing(), looking.toString());
+        }
     }
 }

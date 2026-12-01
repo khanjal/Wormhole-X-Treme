@@ -436,7 +436,8 @@ public class Build implements CommandExecutor
             case IN_THE_WAY -> linkHint(player, ChatLine.of(ChatText.error(Messages.get(player, "gate.preview.place.in-the-way",
                 bad(String.join(separator(player), placed.inTheWay()))))), GUIDE)
                 .text(Messages.get(player, "gate.preview.place.in-the-way-tail")).send(player);
-            case NOT_FOUND -> linkHint(player, ChatLine.of(ChatText.error(Messages.get(player, "gate.preview.place.not-found"))),
+            case NOT_FOUND -> linkHint(player, ChatLine.of(ChatText.error(placed.inTheWay().isEmpty()
+                    ? Messages.get(player, "gate.preview.place.not-found") : placed.inTheWay().get(0))),
                 GUIDE).text(Messages.get(player, "gate.preview.place.not-found-tail")).send(player);
             case PLACED -> {
                 player.sendMessage(ChatText.info(good(Messages.get(player, "gate.preview.place.placed",
