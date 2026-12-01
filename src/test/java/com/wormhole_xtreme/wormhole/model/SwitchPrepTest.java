@@ -179,10 +179,10 @@ class SwitchPrepTest
         ShippedShapes.updateUntouchedDhds(folder);
 
         assertFalse(folder.exists(), "updating judges what is there; writing a missing type is restoreMissingDhds' job");
-        assertEquals(List.of("Plain.shape", "Sign.shape"), ShippedShapes.DHD_NAMES);
-        assertEquals(List.of("StandardSignDial.shape", "HorizontalSignDial.shape"), ShippedShapes.RETIRED_NAMES);
-        assertEquals(List.of("Standard.shape", "Horizontal.shape", "Large.shape", "Grand.shape", "Massive.shape"),
-            ShippedShapes.V3_RING_NAMES);
+        assertEquals(ShippedShapes.DHD_NAMES, List.of("Plain.shape", "Sign.shape"));
+        assertEquals(ShippedShapes.RETIRED_NAMES, List.of("StandardSignDial.shape", "HorizontalSignDial.shape"));
+        assertEquals(ShippedShapes.V3_RING_NAMES,
+            List.of("Standard.shape", "Horizontal.shape", "Large.shape", "Grand.shape", "Massive.shape"));
     }
 
     // ---- retiring ---------------------------------------------------------------------------

@@ -1380,7 +1380,7 @@ class DhdFirstDetectionTest
 
     /** Where a shipped ring says its DHD goes, a Plain DHD built there is found by the real detector, whichever way it faces. */
     @Test
-    void everyShippedRingIsFoundFromItsOwnDhdSpotWithAPlainDhdFacingEveryWay() throws Exception
+    void everyShippedRingIsFoundFromItsOwnDhdSpotWithAPlainDhdFacingEveryWay()
     {
         useAWorldThatDoesNotRecord();
         V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
@@ -1425,7 +1425,7 @@ class DhdFirstDetectionTest
 
     /** The same ring, found at the DHD's default spot, lays back on its gate exactly where it was built. */
     @Test
-    void aShippedRingIsLaidBackOnItsGateWhereItWasBuilt() throws Exception
+    void aShippedRingIsLaidBackOnItsGateWhereItWasBuilt()
     {
         useAWorldThatDoesNotRecord();
         V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));

@@ -2,6 +2,7 @@ package com.wormhole_xtreme.wormhole.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
@@ -91,13 +92,13 @@ class SwitchUpgradeTest
     }
 
     @Test
-    void theSixShippedRingsAreVersion3AndTheOldThreeAreNoLongerShipped() throws Exception
+    void theFiveShippedRingsAreVersion3AndTheOldTwoAreNoLongerShipped()
     {
-        assertEquals(List.of("Standard.shape", "Minimal.shape", "MinimalSignDial.shape", "Horizontal.shape", "Large.shape",
-            "Grand.shape", "Massive.shape"), ShippedShapes.NAMES);
-        assertEquals(RINGS.stream().map(n -> n + ".shape").toList(), ShippedShapes.V3_RING_NAMES);
-        assertEquals(RETIRED.stream().map(n -> n + ".shape").toList(), ShippedShapes.RETIRED_NAMES);
-        assertEquals(List.of("Plain.shape", "Sign.shape"), ShippedShapes.DHD_NAMES);
+        assertEquals(ShippedShapes.NAMES, List.of("Standard.shape", "Minimal.shape", "MinimalSignDial.shape", "Horizontal.shape",
+            "Large.shape", "Grand.shape", "Massive.shape"));
+        assertEquals(ShippedShapes.V3_RING_NAMES, RINGS.stream().map(n -> n + ".shape").toList());
+        assertEquals(ShippedShapes.RETIRED_NAMES, RETIRED.stream().map(n -> n + ".shape").toList());
+        assertEquals(ShippedShapes.DHD_NAMES, List.of("Plain.shape", "Sign.shape"));
         for (final String ring : RINGS)
         {
             final String bundled = ShippedShapes.bundled(ring + ".shape");
@@ -171,7 +172,7 @@ class SwitchUpgradeTest
         aFolderAsRelease114LeftIt();
         final Path sign = dir.toPath().resolve("StandardSignDial.shape");
         final String mine = text(sign).replace("LIGHT_TICKS = 10", "LIGHT_TICKS = 4");
-        assertFalse(mine.equals(text(sign)), "the edit is a real one");
+        assertNotEquals(text(sign), mine, "the edit is a real one");
         Files.writeString(sign, mine, StandardCharsets.UTF_8);
 
         ShippedShapes.retireUntouched(dir);
@@ -197,7 +198,7 @@ class SwitchUpgradeTest
     }
 
     @Test
-    void aNewServerGetsTheSixRingsAndTheTwoDhdTypesAndLoadsThem() throws Exception
+    void aNewServerGetsTheFiveRingsAndTheTwoDhdTypesAndLoadsThem()
     {
         final File rings = new File(dir, "shapes/gate");
         final File dhds = new File(dir, "shapes/dhd");
@@ -230,7 +231,7 @@ class SwitchUpgradeTest
     }
 
     @Test
-    void aDeletedShippedRingComesBackAndRetiredFilesDoNot() throws Exception
+    void aDeletedShippedRingComesBackAndRetiredFilesDoNot()
     {
         final File rings = new File(dir, "shapes/gate");
         final File dhds = new File(dir, "shapes/dhd");
@@ -252,7 +253,7 @@ class SwitchUpgradeTest
      * {@code :DHD}, and nothing of the old shapes the files were made from.
      */
     @Test
-    void everyShippedRingCarriesTheSameReferenceBlockAndSaysNothingOfTheOldDhdMarkers() throws Exception
+    void everyShippedRingCarriesTheSameReferenceBlockAndSaysNothingOfTheOldDhdMarkers()
     {
         String first = null;
         for (final String ring : RINGS)

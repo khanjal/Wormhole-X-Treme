@@ -174,7 +174,7 @@ class SwitchStoredGatesTest
 
     /** Minimal and MinimalSignDial stay version 2 files, so a gate saved under either finds that file, as it did. */
     @Test
-    void aMinimalGateStillFindsItsVersion2ShapeBecauseMinimalIsNotARingYet() throws Exception
+    void aMinimalGateStillFindsItsVersion2ShapeBecauseMinimalIsNotARingYet()
     {
         final StargateShape minimal = new StargateShape();
         minimal.setShapeName("MinimalSignDial");
@@ -202,7 +202,7 @@ class SwitchStoredGatesTest
     }
 
     @Test
-    void anEditedVersion2FileOfAnOldNameIsStillThatShapeAndNotTheRing() throws Exception
+    void anEditedVersion2FileOfAnOldNameIsStillThatShapeAndNotTheRing()
     {
         final StargateShape mine = new StargateShape();
         mine.setShapeName("StandardSignDial");
