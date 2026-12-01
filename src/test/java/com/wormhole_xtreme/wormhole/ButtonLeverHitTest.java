@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -132,6 +133,16 @@ class ButtonLeverHitTest
     {
         assertFalse(GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonBlock())),
             "a button that is not a DHD and answers no pending command is not ours");
+    }
+
+    private void loadAVersionThreeRing() throws Exception
+    {
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("v3click").toFile();
+        final java.io.File rings = new java.io.File(dir, "gate");
+        assertTrue(rings.mkdirs());
+        java.nio.file.Files.write(new java.io.File(rings, "Ring.shape").toPath(), java.util.List.of(
+            "Name=R", "Version=3", "GateShape=", "", "Layer#1=", "[S][S][S]", "[S][P][S]", "[S][S:EP][S]", ""));
+        com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, new java.io.File(dir, "dhd"));
     }
 
     /** A button on stone in a world of stone, with one block of obsidian (frame material) beside it if asked. */
@@ -298,5 +309,31 @@ class ButtonLeverHitTest
         GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, buttonBlock()));
 
         verify(player).sendMessage(contains("No gate detected"));
+    }
+
+    /** A refused builder is told once, not told they lack permission and then that nothing was detected. */
+    @Test
+    void aPlayerRefusedAtAVersionThreeClickHearsOneMessage() throws Exception
+    {
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        loadAVersionThreeRing();
+        try
+        {
+            Complete.addPendingCompletion(player, "newgate", "", "");
+            final Block button = buttonBlock();
+            final org.bukkit.block.data.Directional facing = mock(org.bukkit.block.data.Directional.class);
+            when(facing.getFacing()).thenReturn(BlockFace.NORTH);
+            when(button.getBlockData()).thenReturn(facing);
+
+            GateInteractionHandler.handlePlayerInteractEvent(clickOn(player, button));
+
+            verify(player).sendMessage(contains("You lack the permissions"));
+            verify(player, never()).sendMessage(contains("No gate detected"));
+            verify(player, times(1)).sendMessage(org.mockito.ArgumentMatchers.anyString());
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
     }
 }

@@ -350,4 +350,37 @@ class ShapePermissionsTest
             assertDoesNotThrow(() -> ShapePermissions.declare(List.of("Standard")));
         }
     }
+
+    /** A server's own shape named Dhd has its node and builds exactly as before: the DHD nodes use another prefix. */
+    @Test
+    void aUserShapeNamedDhdBuildsExactlyAsOnTheEarlierRelease()
+    {
+        assertEquals("wormhole.build.dhd", ShapePermissions.buildNode("Dhd"));
+        assertEquals("wormhole.build.dhd", ShapePermissions.buildNode("DHD"));
+        assertEquals("wormhole.use.dhd", ShapePermissions.useNode("Dhd"));
+        final org.bukkit.entity.Player player = mock(org.bukkit.entity.Player.class);
+        when(player.hasPermission("wormhole.build.dhd")).thenReturn(true);
+        final com.wormhole_xtreme.wormhole.model.Stargate gate = new com.wormhole_xtreme.wormhole.model.Stargate();
+        final com.wormhole_xtreme.wormhole.model.StargateShape shape = new com.wormhole_xtreme.wormhole.model.StargateShape();
+        shape.setShapeName("Dhd");
+        gate.setGateShape(shape);
+        assertTrue(ShapePermissions.mayBuild(player, gate), "a group granted wormhole.build.dhd builds a shape called Dhd");
+    }
+
+    /** No shape's build node is ever a DHD type's, whatever the two are called. */
+    @Test
+    void noShapeNodeIsEverADhdTypeNode()
+    {
+        final String[] words = {"sign", "plain", "dhd", "build-dhd.sign", "build_dhd_sign", "dhd.sign", "Sign", "wormhole.build-dhd.sign"};
+        for (final String shape : words)
+        {
+            for (final String type : words)
+            {
+                final String shapeNode = ShapePermissions.buildNode(shape);
+                final String typeNode = ShapePermissions.dhdBuildNode(type);
+                assertTrue(shapeNode == null || typeNode == null || !shapeNode.equals(typeNode), shape + " against " + type);
+            }
+        }
+        assertEquals("wormhole.build-dhd.sign", ShapePermissions.dhdBuildNode("Sign"));
+    }
 }

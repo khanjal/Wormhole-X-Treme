@@ -33,6 +33,7 @@ import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.preview.GatePreviews;
 import com.wormhole_xtreme.wormhole.permissions.StargateRestrictions;
 import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
+import com.wormhole_xtreme.wormhole.permissions.ShapePermissions;
 import com.wormhole_xtreme.wormhole.permissions.WXPermissions;
 import com.wormhole_xtreme.wormhole.permissions.WXPermissions.PermissionType;
 import com.wormhole_xtreme.wormhole.utils.ChatText;
@@ -338,7 +339,13 @@ public final class GateInteractionHandler
             player.sendMessage(ChatText.error(outcome.ambiguity()));
             return new Version3(null, true);
         }
-        return new Version3(outcome.gate(), false);
+        final Stargate gate = outcome.gate();
+        if (gate != null && !ShapePermissions.mayBuildDhd(player, gate.getDhdType()))
+        {
+            player.sendMessage(ChatText.noPermission(player));
+            return new Version3(null, true);
+        }
+        return new Version3(gate, false);
     }
 
     /**

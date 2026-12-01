@@ -303,6 +303,7 @@ public final class StargateShapeRegistry
     {
         migrateLegacyShapeFolder(legacyShapeDirectory(), shapeDirectory());
         loadShapes(shapeDirectory());
+        ShippedShapes.updateUntouchedDhds(com.wormhole_xtreme.wormhole.utils.DataLayout.dhdShapes());
         loadV3Shapes();
     }
 
@@ -391,6 +392,8 @@ public final class StargateShapeRegistry
             return;
         }
         ShippedShapes.updateUntouched(directory);
+        ShippedShapes.retireUntouched(directory);
+        ShippedShapes.noteLegacyCopies(directory);
         restoreMissingDefaults(directory);
         readDisabled(new File(directory, DISABLED_FILE));
         readShapesIn(directory);
