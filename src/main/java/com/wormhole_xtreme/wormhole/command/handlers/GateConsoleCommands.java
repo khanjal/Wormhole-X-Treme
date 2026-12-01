@@ -21,6 +21,7 @@ import com.wormhole_xtreme.wormhole.command.Coordinates;
 import com.wormhole_xtreme.wormhole.command.Dial;
 import com.wormhole_xtreme.wormhole.integration.RegionFlags;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint;
+import com.wormhole_xtreme.wormhole.logic.DhdRange;
 import com.wormhole_xtreme.wormhole.logic.GateGrid;
 import com.wormhole_xtreme.wormhole.model.BuildChoice;
 import com.wormhole_xtreme.wormhole.model.DhdShape;
@@ -265,12 +266,39 @@ public final class GateConsoleCommands
         final Set<Long> done = new HashSet<>();
         for (final GateBlueprint.Cell cell : cells)
         {
-            final int cx = cell.x() >> 4;
-            final int cz = cell.z() >> 4;
-            if (done.add((((long) cx) << 32) ^ (cz & 0xffffffffL)))
+            loadOnce(world, done, cell.x() >> 4, cell.z() >> 4);
+        }
+    }
+
+    /**
+     * Loads the chunks round a ring too: placing one finds its gate by searching from its DHD, and refuses unless every chunk
+     * within the search's reach of the blocks is loaded, which nobody standing near would have seen to for a console.
+     */
+    private static void loadChunksAround(final World world, final List<GateBlueprint.Cell> cells)
+    {
+        final int reach = DhdRange.MAX + SEARCH_MARGIN;
+        final int minX = cells.stream().mapToInt(GateBlueprint.Cell::x).min().orElse(0) - reach;
+        final int maxX = cells.stream().mapToInt(GateBlueprint.Cell::x).max().orElse(0) + reach;
+        final int minZ = cells.stream().mapToInt(GateBlueprint.Cell::z).min().orElse(0) - reach;
+        final int maxZ = cells.stream().mapToInt(GateBlueprint.Cell::z).max().orElse(0) + reach;
+        final Set<Long> done = new HashSet<>();
+        for (int cx = minX >> 4; cx <= maxX >> 4; cx++)
+        {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++)
             {
-                world.getChunkAt(cx, cz);
+                loadOnce(world, done, cx, cz);
             }
+        }
+    }
+
+    /** What placing a ring asks loaded beyond the DHD's range (the same eight blocks {@code PreviewPlacer} adds). */
+    private static final int SEARCH_MARGIN = 8;
+
+    private static void loadOnce(final World world, final Set<Long> done, final int cx, final int cz)
+    {
+        if (done.add((((long) cx) << 32) ^ (cz & 0xffffffffL)))
+        {
+            world.getChunkAt(cx, cz);
         }
     }
 
@@ -568,7 +596,7 @@ public final class GateConsoleCommands
             sender.sendMessage(refusedHere);
             return;
         }
-        loadChunksUnder(world, everything);
+        loadChunksAround(world, everything);
         final GatePreviews.Placed placed = GatePreviews.placeRingAt(world, ring, dhd, group, stand.get());
         if (placed.outcome() != GatePreviews.Outcome.PLACED)
         {

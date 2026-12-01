@@ -244,4 +244,36 @@ class RingConsoleBuildTest
         }
         verify(player).sendMessage(ChatText.error("You lack the permissions to do this."));
     }
+
+    /**
+     * Nobody stands near a console build, so the chunks a ring is searched for in are loaded for it: placing refuses unless every
+     * chunk within the DHD's reach (plus eight blocks) of the ring is loaded, which a real server's travel journeys hit as
+     * "part of it is in a chunk that is not loaded".
+     */
+    @Test
+    void theChunksRoundARingAreLoadedBeforeItIsPlacedAsWellAsTheOnesItStandsIn() throws Exception
+    {
+        loadRings();
+        final ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        final World world = mock(World.class);
+        when(world.getName()).thenReturn("world");
+        when(world.getMinHeight()).thenReturn(-64);
+        when(world.getMaxHeight()).thenReturn(320);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
+             MockedStatic<GatePreviews> previews = mockStatic(GatePreviews.class))
+        {
+            bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
+            previews.when(() -> GatePreviews.placeRingAt(any(), any(), any(), any(), any()))
+                .thenReturn(new GatePreviews.Placed(GatePreviews.Outcome.NOT_LOADED, List.of(), null, null));
+
+            GateConsoleCommands.build(console, line("Ring5"));
+        }
+        // The ring and its DHD stand within five blocks of 0 0; the search reaches 24 further, which is chunks -2 to 1 each way.
+        verify(world).getChunkAt(0, 0);
+        verify(world).getChunkAt(-2, -2);
+        verify(world).getChunkAt(1, 1);
+        verify(world, never()).getChunkAt(-3, 0);
+        verify(world, never()).getChunkAt(2, 0);
+        verify(world, never()).getChunkAt(0, 2);
+    }
 }
