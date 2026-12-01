@@ -23,8 +23,9 @@ import com.wormhole_xtreme.wormhole.utils.DataLayout;
  * one at a time, as in the gate registry, so one typo does not cost a server its other shapes. A name
  * a second file claims is refused; files are read in name order so which one wins is the same every start.
  *
- * <p>Inert for now (plan #46, piece 1): nothing calls {@link #loadAll()} at startup and nothing reads
- * the maps. The folder {@code shapes/dhd/} is never created here.
+ * <p>{@link #loadAll()} runs with the gate shapes at startup and on a reload, and
+ * {@code DhdFirstDetection} reads the maps (plan #46, piece 3). The folder {@code shapes/dhd/} is never
+ * created here.
  */
 public final class V3ShapeRegistry
 {
@@ -71,6 +72,7 @@ public final class V3ShapeRegistry
     public static void clear()
     {
         CURRENT.set(new Snapshot(Map.of(), Map.of()));
+        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.forgetMisses();
     }
 
     /** Reloads from the server's own {@code shapes/gate/} and {@code shapes/dhd/}. */
@@ -100,6 +102,7 @@ public final class V3ShapeRegistry
             loadDhd(file, newDhds);
         }
         CURRENT.set(new Snapshot(Collections.unmodifiableMap(newRings), Collections.unmodifiableMap(newDhds)));
+        com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.forgetMisses();
     }
 
     private static File[] shapeFilesIn(final File directory)

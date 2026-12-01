@@ -635,6 +635,15 @@ public final class GateRederivation
         }
         // Detection reads the world, so this needs the gate's chunk. That is acceptable
         // because regenerate is an admin naming one gate; it is why there is no -all form.
+        if (DhdFirstDetection.isVersion3(gate))
+        {
+            final Stargate again = DhdFirstDetection.redetectGate(gate, button, facing).gate();
+            if (again == null)
+            {
+                return new Outcome(Result.NOT_DETECTED, List.of());
+            }
+            return new Outcome(Result.REDERIVED, new ArrayList<>(copyMarkers(gate, again)), null);
+        }
         Stargate fresh = StargateHelper.checkStargate(button, facing, shape);
         final List<Change> changes = new ArrayList<>();
         String former = null;

@@ -10,6 +10,7 @@ import org.bukkit.block.sign.Side;
 
 import com.wormhole_xtreme.wormhole.model.MaterialGroup;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
@@ -226,15 +227,23 @@ public final class StargateHelper
      * <p>The mapping itself is {@link GateGrid}, shared with the build preview; this adds the
      * world to read the blocks from.
      */
-    private static final class GateFrame
+    static final class GateFrame
     {
         private final World world;
         private final GateGrid grid;
 
+        private final ReadBudget budget;
+
         GateFrame(final World world, final GateGrid grid)
+        {
+            this(world, grid, null);
+        }
+
+        GateFrame(final World world, final GateGrid grid, final ReadBudget budget)
         {
             this.world = world;
             this.grid = grid;
+            this.budget = budget;
         }
 
         /**
@@ -250,6 +259,10 @@ public final class StargateHelper
          */
         Block blockAt(final int layerIdx, final int row, final int col)
         {
+            if (budget != null)
+            {
+                budget.charge();
+            }
             return world.getBlockAt(grid.x(layerIdx, col), grid.y(row), grid.z(layerIdx, col));
         }
 
@@ -295,11 +308,11 @@ public final class StargateHelper
         for (int layerIdx = 1; layerIdx < shapeLayers.size(); layerIdx++)
         {
             final StargateShapeLayer layer = shapeLayers.get(layerIdx);
-            if (layer == null || layer.getLayerBlockPositions().isEmpty())
+            final Integer[] pos = layer == null ? null : paletteCell(layer, shape instanceof RingShape);
+            if (pos == null)
             {
                 continue;
             }
-            final Integer[] pos = layer.getLayerBlockPositions().get(0);
             final Block cell = frame.blockAt(layerIdx, pos);
             final Material found = cell.getType();
 
@@ -316,6 +329,22 @@ public final class StargateHelper
             return null;
         }
         return shapeMaterial;
+    }
+
+    /**
+     * The frame cell whose block says which palette a gate is built from: the layer's first. For a version 3 ring,
+     * the first that is not lit, since a lit cell may be built in the chevron material instead of the frame's.
+     *
+     * @return the cell, or null if the layer has none
+     */
+    private static Integer[] paletteCell(final StargateShapeLayer layer, final boolean ring)
+    {
+        if (!ring)
+        {
+            return layer.getLayerBlockPositions().isEmpty() ? null : layer.getLayerBlockPositions().get(0);
+        }
+        final Set<Long> lit = lightCells(layer);
+        return layer.getLayerBlockPositions().stream().filter(p -> !lit.contains(cellKey(p))).findFirst().orElse(null);
     }
 
     /**
@@ -404,9 +433,43 @@ public final class StargateHelper
         {
             return null;
         }
+        final Stargate gate = matchAtGrid(clickedBlock, grid, shape);
+        if (gate != null)
+        {
+            applyRedstoneWiring(gate, new GateFrame(clickedBlock.getWorld(), grid), shape);
+        }
+        return gate;
+    }
+
+    /**
+     * Matches a shape standing at a given grid, and builds the gate if it does.
+     *
+     * <p>Everything {@link #check3DShape} did after finding its grid, before the redstone wiring:
+     * the palette, the frame, the portal, and the blocks the shape names. Split out so the DHD-first
+     * detection can place a ring by its own reference cell (plan #46, piece 3) and reuse exactly
+     * this check. The caller finishes the gate (redstone wiring, and for a ring its DHD).
+     *
+     * @param clickedBlock
+     *            the button or lever that was clicked, recorded as the gate's dial lever
+     * @param grid
+     *            where the shape's cells land in the world
+     * @return the populated gate, or null if the world does not match
+     */
+    static Stargate matchAtGrid(final Block clickedBlock, final GateGrid grid, final Stargate3DShape shape)
+    {
+        return matchAtGrid(clickedBlock, grid, shape, null);
+    }
+
+    /**
+     * {@link #matchAtGrid(Block, GateGrid, Stargate3DShape)} with every block read charged to a budget,
+     * which throws {@link ReadBudget.Exceeded} when it is spent. Null for no limit.
+     */
+    static Stargate matchAtGrid(final Block clickedBlock, final GateGrid grid, final Stargate3DShape shape,
+        final ReadBudget budget)
+    {
         final List<StargateShapeLayer> shapeLayers = shape.getShapeLayers();
         final World world = clickedBlock.getWorld();
-        final GateFrame frame = new GateFrame(world, grid);
+        final GateFrame frame = new GateFrame(world, grid, budget);
         final int numLayers = shapeLayers.size();
 
         // Resolve the palette from what is actually standing in the world rather than
@@ -436,9 +499,7 @@ public final class StargateHelper
             return null;
         }
 
-        final Stargate gate = populateGate(frame, clickedBlock, shape, shapeLayers, numLayers, group);
-        applyRedstoneWiring(gate, frame, shape);
-        return gate;
+        return populateGate(frame, clickedBlock, shape, shapeLayers, numLayers, group);
     }
 
     /**
@@ -910,7 +971,7 @@ public final class StargateHelper
      *            which layer that is
      * @return true if this layer carried a dial sign
      */
-    private static boolean recordDialSign(final Stargate gate, final GateFrame frame,
+    static boolean recordDialSign(final Stargate gate, final GateFrame frame,
                                      final StargateShapeLayer layer, final int layerIdx)
     {
         // Needs a wall sign with a readable Sign state, which the Mockito suite does not build;
@@ -963,7 +1024,7 @@ public final class StargateHelper
      * @param layerIdx
      *            which layer that is
      */
-    private static void recordIrisLever(final Stargate gate, final GateFrame frame,
+    static void recordIrisLever(final Stargate gate, final GateFrame frame,
                                      final StargateShapeLayer layer, final int layerIdx)
     {
         // Iris activation holder (IA) — iris lever is on the gate-facing face.
@@ -988,7 +1049,7 @@ public final class StargateHelper
      * @param layerIdx
      *            which layer that is
      */
-    private static void recordRedstoneMarkers(final Stargate gate, final GateFrame frame,
+    static void recordRedstoneMarkers(final Stargate gate, final GateFrame frame,
                                      final StargateShapeLayer layer, final int layerIdx)
     {
         // Redstone dial activation (RD)
@@ -1024,7 +1085,7 @@ public final class StargateHelper
     }
 
     /** Settles where the redstone markers go, once the gate itself is known. */
-    private static void applyRedstoneWiring(final Stargate gate,
+    static void applyRedstoneWiring(final Stargate gate,
                                            final GateFrame frame,
                                            final Stargate3DShape shape)
     {

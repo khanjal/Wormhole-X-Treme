@@ -193,7 +193,7 @@ final class StargateRedstone
                 CoreProtectLog.placing(CoreProtectLog.PLUGIN_USER, gate.getGateDialLeverBlock(), Material.LEVER, null);
                 gate.getGateDialLeverBlock().setType(Material.LEVER);
                 final Directional rld = (Directional) gate.getGateDialLeverBlock().getBlockData();
-                rld.setFacing(gate.getGateFacing());
+                rld.setFacing(gate.getDhdBorneFacing());
                 gate.getGateDialLeverBlock().setBlockData(rld);
                 mat = gate.getGateDialLeverBlock().getType();
             }
