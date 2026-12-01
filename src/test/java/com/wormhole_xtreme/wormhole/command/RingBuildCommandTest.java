@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -276,7 +277,7 @@ class RingBuildCommandTest
 
             previews.verifyNoInteractions();
         }
-        verify(player, org.mockito.Mockito.times(2)).sendMessage(saying("You lack the permissions"));
+        verify(player, times(2)).sendMessage(saying("You lack the permissions"));
         assertNull(StargateManager.getPlayerBuilderShape(player), "nothing is remembered for the next press");
     }
 

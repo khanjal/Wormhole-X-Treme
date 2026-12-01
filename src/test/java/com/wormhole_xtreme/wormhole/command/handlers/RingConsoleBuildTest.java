@@ -99,9 +99,10 @@ class RingConsoleBuildTest
 
     private static String refusal(final String... words)
     {
+        final World world = mock(World.class);
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class))
         {
-            bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(mock(World.class));
+            bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
             final String why = GateConsoleCommands.whyNotBuildable(mock(ConsoleCommandSender.class), words);
             return (why == null) ? null : ChatText.plain(why);
         }
