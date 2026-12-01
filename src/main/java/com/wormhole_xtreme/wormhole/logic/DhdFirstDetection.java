@@ -153,6 +153,35 @@ public final class DhdFirstDetection
     }
 
     /**
+     * {@link #detect(java.util.UUID, Block, BlockFace)} for a player in a {@code gate build} session, which named one
+     * ring and perhaps one DHD type: only they are tried, so the common path pays for one ring, not all of them.
+     * A miss is not remembered, because the answer depends on which ring was asked for.
+     *
+     * @param player
+     *            who clicked
+     * @param ring
+     *            the ring they chose
+     * @param dhdType
+     *            the DHD type they chose, or null for any
+     * @return the outcome, or {@link Outcome#WAIT} if the player searched a moment ago; never null
+     */
+    public static Outcome detectIn(final java.util.UUID player, final Block clicked, final BlockFace facing,
+        final RingShape ring, final String dhdType)
+    {
+        if (!DhdRateLimit.tryAcquire(player))
+        {
+            return Outcome.WAIT;
+        }
+        final DhdShape type = dhdType == null ? null : V3ShapeRegistry.getDhds().get(dhdType);
+        if (dhdType != null && type == null)
+        {
+            return new Outcome(null, "The DHD type \"" + dhdType + "\" is not loaded, so the gate cannot be found from it.");
+        }
+        final Map<String, DhdShape> dhds = type != null ? Map.of(type.getName(), type) : V3ShapeRegistry.getDhds();
+        return detect(clicked, facing, new Scope(true, null, Map.of(ring.getShapeName(), ring), dhds, Exact.CHOSEN));
+    }
+
+    /**
      * Re-reads a version 3 gate for refresh or regenerate: the gate's own ring and DHD type, at the frame
      * position it already has. It never searches, never ranks other rings, and never moves the gate: if its
      * frame is damaged it finds nothing.
@@ -394,6 +423,9 @@ public final class DhdFirstDetection
     private record Exact(Set<String> frame, BlockFace facing)
     {
         static final Exact ANY = new Exact(null, null);
+
+        /** Like {@link #ANY} in what it allows, but a different object, so a search for chosen rings is not remembered as a miss. */
+        static final Exact CHOSEN = new Exact(null, null);
 
         boolean allows(final Placement placement)
         {

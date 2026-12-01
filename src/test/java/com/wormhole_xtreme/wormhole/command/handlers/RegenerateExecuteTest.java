@@ -556,6 +556,86 @@ class RegenerateExecuteTest
         verify(gate, never()).toggleDialLeverState(anyBoolean());
     }
 
+    /** Loads a ring called Ring5 and a Plain DHD type, as a server on 2.0 has them; the caller clears them. */
+    private static void loadRingForRegen() throws Exception
+    {
+        final java.io.File root = java.nio.file.Files.createTempDirectory("ringregen").toFile();
+        final java.io.File rings = new java.io.File(root, "ring");
+        final java.io.File dhds = new java.io.File(root, "dhd");
+        rings.mkdirs();
+        dhds.mkdirs();
+        java.nio.file.Files.write(new java.io.File(rings, "Ring5.shape").toPath(), List.of(
+            "Name=Ring5", "Version=3", "GateShape=", "", "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]",
+            "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""));
+        java.nio.file.Files.write(new java.io.File(rings, "Standard.shape").toPath(), List.of(
+            "Name=Standard", "Version=3", "GateShape=", "", "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]",
+            "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""));
+        java.nio.file.Files.write(new java.io.File(dhds, "Plain.shape").toPath(), List.of(
+            "Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"));
+        java.nio.file.Files.write(new java.io.File(dhds, "Sign.shape").toPath(), List.of(
+            "Name=Sign", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"));
+        com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, dhds);
+    }
+
+    /** A ring can be named for a gate recorded under the wrong shape, as a version 2 shape can, and so can an old paired name. */
+    @Test
+    void aRingOrAnOldPairedNameCanBeNamedForAGate() throws Exception
+    {
+        loadRingForRegen();
+        try
+        {
+            final Stargate gate = registeredGate("alpha");
+            try (MockedStatic<GateRederivation> rederive = mockStatic(GateRederivation.class);
+                 MockedStatic<StargateDBManager> db = mockStatic(StargateDBManager.class))
+            {
+                rederive.when(() -> GateRederivation.adoptShape(any(), any()))
+                    .thenReturn(new GateRederivation.ShapeFit(true, 16, 16, List.of(), null));
+                rederive.when(() -> GateRederivation.rederive(gate))
+                    .thenReturn(new GateRederivation.Outcome(GateRederivation.Result.REDERIVED, List.of()));
+                rederive.when(() -> GateRederivation.rebuildLightOrder(gate)).thenReturn(GateRederivation.LightResult.UNCHANGED);
+
+                assertTrue(run("regenerate", "alpha", "-shape", "ring5"));
+                assertTrue(run("regenerate", "alpha", "-shape", "StandardSignDial"));
+
+                rederive.verify(() -> GateRederivation.adoptShape(gate,
+                    com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5")));
+                rederive.verify(() -> GateRederivation.adoptShape(gate,
+                    com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Standard")));
+            }
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A player the server bars from the gate's DHD type may not give it a ring. */
+    @Test
+    void aPlayerBarredFromTheGatesDhdTypeMayNotGiveItARing() throws Exception
+    {
+        loadRingForRegen();
+        try
+        {
+            final Player player = mock(Player.class);
+            when(player.hasPermission(anyString())).thenReturn(true);
+            when(player.isPermissionSet("wormhole.build-dhd.sign")).thenReturn(true);
+            when(player.hasPermission("wormhole.build-dhd.sign")).thenReturn(false);
+            final Stargate gate = registeredGate("alpha");
+            when(gate.getDhdType()).thenReturn("Sign");
+            try (MockedStatic<GateRederivation> rederive = mockStatic(GateRederivation.class))
+            {
+                new RegenerateCommand().execute(player, new String[] {"regenerate", "alpha", "-shape", "Ring5"});
+
+                rederive.verify(() -> GateRederivation.adoptShape(any(), any()), never());
+            }
+            verify(player).sendMessage(said("You lack the permissions"));
+        }
+        finally
+        {
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
+
     /** A message whose words, colours aside, contain the text: what a player reads. */
     private static String said(final String text)
     {

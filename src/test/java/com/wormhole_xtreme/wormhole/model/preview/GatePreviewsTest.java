@@ -3456,6 +3456,28 @@ class GatePreviewsTest
         }
     }
 
+    /** A ring previewed with a DHD type its owner may no longer build with is not built for real: nothing goes down. */
+    @Test
+    void aPreviewOfARingWhoseDhdTypeIsWithheldSincePlacesNothing()
+    {
+        when(plugin.getDataFolder()).thenReturn(tempDir);
+        obsidianFramesAreFindable();
+        detectsAGate();
+        standardLookingNorth();
+        final com.wormhole_xtreme.wormhole.model.RingShape ring = new com.wormhole_xtreme.wormhole.model.RingShape(new String[] {
+            "Name=Ring5", "Version=3", "GateShape=", "",
+            "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""});
+        final com.wormhole_xtreme.wormhole.model.DhdShape dhd = new com.wormhole_xtreme.wormhole.model.DhdShape(new String[] {
+            "Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"});
+        assertEquals(GatePreviews.Shown.SHOWN, GatePreviews.showRing(owner, ring, dhd, null, 4));
+        when(owner.isPermissionSet("wormhole.build-dhd.plain")).thenReturn(true);
+        when(owner.hasPermission("wormhole.build-dhd.plain")).thenReturn(false);
+
+        assertEquals(GatePreviews.Outcome.DHD_NOT_ALLOWED, GatePreviews.place(owner).outcome());
+        assertTrue(written.isEmpty(), "nothing may be placed with a DHD type the server withholds");
+        assertTrue(detected.isEmpty());
+    }
+
     /**
      * A preview with one block in a region refusing its owner gate building places nothing at all.
      *

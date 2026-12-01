@@ -25,6 +25,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 
 
+import com.wormhole_xtreme.wormhole.permissions.ShapePermissions;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.config.ConfigManager;
 import com.wormhole_xtreme.wormhole.integration.RegionFlags;
@@ -170,7 +171,9 @@ public final class GatePreviews
         /** Its owner already owns as many gates as they may (#633), and nothing was placed; {@code inTheWay} holds why. */
         OVER_QUOTA,
         /** An admin turned its shape off since it was shown, and nothing was placed. */
-        SHAPE_OFF
+        SHAPE_OFF,
+        /** Its owner may not build with its DHD type ({@code wormhole.build-dhd.<type>}), and nothing was placed. */
+        DHD_NOT_ALLOWED
     }
 
     /**
@@ -633,6 +636,10 @@ public final class GatePreviews
         if (!StargateShapeRegistry.isEnabled(preview.shape().getShapeName()))
         {
             return new Placed(Outcome.SHAPE_OFF, List.of(), null, null);
+        }
+        if (preview.dhdType() != null && !ShapePermissions.mayBuildDhd(owner, preview.dhdType()))
+        {
+            return new Placed(Outcome.DHD_NOT_ALLOWED, List.of(), null, null);
         }
         if (!RegionFlags.mayBuild(owner, footprintOf(preview)))
         {

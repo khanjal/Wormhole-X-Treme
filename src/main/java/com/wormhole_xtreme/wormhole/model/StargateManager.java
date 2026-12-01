@@ -75,6 +75,9 @@ public class StargateManager
     /** The player_builders. */
     private static final ConcurrentHashMap<Player, StargateShape> playerBuilders = new ConcurrentHashMap<>();
 
+    /** The DHD type a player chose with a ring in {@code gate build}, held with {@link #playerBuilders}. */
+    private static final ConcurrentHashMap<Player, String> playerBuilderDhds = new ConcurrentHashMap<>();
+
     // Registered gates whose portal is currently drawn, kept as a set rather than found by
     // filtering every gate. The portal is a client-side illusion that has to be redrawn
     // whenever a player arrives or reloads a chunk, so this is read on player movement across
@@ -187,6 +190,32 @@ public class StargateManager
     public static void addPlayerBuilderShape(final Player p, final StargateShape shape)
     {
         getPlayerBuilders().put(p, shape);
+        playerBuilderDhds.remove(p);
+    }
+
+    /**
+     * Records that a player is building a version 3 ring with a DHD type: the next DHD button they press is
+     * checked against that ring and that type alone.
+     *
+     * @param p
+     *            who is building
+     * @param ring
+     *            the ring they chose
+     * @param dhdType
+     *            the DHD type they chose
+     */
+    public static void addPlayerBuilderRing(final Player p, final StargateShape ring, final String dhdType)
+    {
+        getPlayerBuilders().put(p, ring);
+        playerBuilderDhds.put(p, dhdType);
+    }
+
+    /**
+     * @return the DHD type the player chose with their ring, or null; asking clears it
+     */
+    public static String getPlayerBuilderDhd(final Player p)
+    {
+        return playerBuilderDhds.remove(p);
     }
 
     /**
@@ -1358,6 +1387,7 @@ public class StargateManager
         getIncompleteStargates().remove(p);
         getActivatedStargates().remove(p);
         getPlayerBuilders().remove(p);
+        playerBuilderDhds.remove(p);
     }
 
     /**
