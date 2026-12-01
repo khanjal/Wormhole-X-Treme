@@ -13,6 +13,7 @@ import org.bukkit.entity.Player;
 
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.config.ConfigManager;
+import com.wormhole_xtreme.wormhole.logic.DhdFirstDetection;
 import com.wormhole_xtreme.wormhole.logic.StargateHelper;
 import com.wormhole_xtreme.wormhole.model.GateQuota;
 import com.wormhole_xtreme.wormhole.model.GateSpacing;
@@ -243,17 +244,7 @@ public class Complete implements CommandExecutor, TabCompleter
         Stargate fresh;
         try
         {
-            fresh = StargateHelper.checkStargate(held.getGateDialLeverBlock(),
-                held.getGateFacing(), held.getGateShape());
-            if ((fresh == null) || !fresh.isGateSignPowered())
-            {
-                final Stargate signed = StargateHelper.checkNewStargate(held.getGateDialLeverBlock(),
-                    held.getGateFacing());
-                if ((signed != null) && signed.isGateSignPowered())
-                {
-                    fresh = signed;
-                }
-            }
+            fresh = DhdFirstDetection.isVersion3(held) ? rereadRing(held) : rereadShape(held);
         }
         catch (final RuntimeException e)
         {
@@ -265,6 +256,30 @@ public class Complete implements CommandExecutor, TabCompleter
         {
             StargateManager.addIncompleteStargate(player, fresh);
         }
+    }
+
+    /** A version 2 gate read again by its shape, and by every other, since a sign found by another shape wins. */
+    private static Stargate rereadShape(final Stargate held)
+    {
+        Stargate fresh = StargateHelper.checkStargate(held.getGateDialLeverBlock(), held.getGateFacing(), held.getGateShape());
+        if ((fresh == null) || !fresh.isGateSignPowered())
+        {
+            final Stargate signed = StargateHelper.checkNewStargate(held.getGateDialLeverBlock(), held.getGateFacing());
+            if ((signed != null) && signed.isGateSignPowered())
+            {
+                fresh = signed;
+            }
+        }
+        return fresh;
+    }
+
+    /**
+     * A version 3 gate read again as its own ring and DHD, where it stands: a dial sign hung on its DHD since it was
+     * found is taken up. A ring has no sign twin, so no other shape is tried.
+     */
+    private static Stargate rereadRing(final Stargate held)
+    {
+        return DhdFirstDetection.redetectGate(held, held.getGateDialLeverBlock(), held.getDhdBorneFacing()).gate();
     }
 
     /**
