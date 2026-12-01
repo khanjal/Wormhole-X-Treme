@@ -211,11 +211,24 @@ public class StargateManager
     }
 
     /**
-     * @return the DHD type the player chose with their ring, or null; asking clears it
+     * @return the DHD type the player chose with their ring, or null; kept until {@link #finishPlayerBuild}, so a
+     *         press that waited or found nothing is followed by one searching for the same type
      */
     public static String getPlayerBuilderDhd(final Player p)
     {
-        return playerBuilderDhds.remove(p);
+        return playerBuilderDhds.get(p);
+    }
+
+    /**
+     * Ends a ring build: the gate was found, the player cancelled or changed world.
+     *
+     * @param p
+     *            who was building
+     */
+    public static void finishPlayerBuild(final Player p)
+    {
+        getPlayerBuilders().remove(p);
+        playerBuilderDhds.remove(p);
     }
 
     /**
@@ -1151,10 +1164,15 @@ public class StargateManager
     /**
      * Gets the player builder shape.
      * 
-     * @return the shape they chose, or null; asking clears it
+     * @return the shape they chose, or null; asking clears it, except for a ring chosen with a DHD type, which stays
+     *         until {@link #finishPlayerBuild}
      */
     public static StargateShape getPlayerBuilderShape(final Player p)
     {
+        if (playerBuilderDhds.containsKey(p))
+        {
+            return getPlayerBuilders().get(p);
+        }
         if (getPlayerBuilders().containsKey(p))
         {
             return getPlayerBuilders().remove(p);

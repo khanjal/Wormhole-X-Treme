@@ -103,6 +103,7 @@ public class Complete implements CommandExecutor, TabCompleter
                 || (StargateManager.getIncompleteStargateName(player) != null);
             removePendingCompletion(player);
             StargateManager.removeIncompleteStargate(player);
+            StargateManager.finishPlayerBuild(player);
             final String reply;
             if (waiting)
             {

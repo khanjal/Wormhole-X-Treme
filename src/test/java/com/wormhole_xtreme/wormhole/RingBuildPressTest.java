@@ -1,6 +1,7 @@
 package com.wormhole_xtreme.wormhole;
 
 import static com.wormhole_xtreme.wormhole.utils.ChatMatchers.plainContains;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -9,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -178,6 +180,46 @@ class RingBuildPressTest
         verify(player).sendMessage(plainContains("Two gates fit equally."));
         verify(player).sendMessage(plainContains("only just searched"));
         assertNull(StargateManager.getIncompleteStargate(player));
+    }
+
+    @Test
+    void aPressThatWaitedOrFoundNothingIsFollowedByOneSearchingForTheSameRingAndDhdType()
+    {
+        StargateManager.addPlayerBuilderRing(player, ring, "Sign");
+        try (MockedStatic<DhdFirstDetection> detection = mockStatic(DhdFirstDetection.class, Mockito.CALLS_REAL_METHODS);
+             MockedStatic<WXPermissions> perms = mockStatic(WXPermissions.class))
+        {
+            perms.when(() -> WXPermissions.checkWXPermissions(eq(player), any(WXPermissions.PermissionType.class))).thenReturn(true);
+            detection.when(() -> DhdFirstDetection.detectIn(any(), any(), any(), any(), any())).thenReturn(DhdFirstDetection.Outcome.WAIT);
+            press();
+            detection.when(() -> DhdFirstDetection.detectIn(any(), any(), any(), any(), any())).thenReturn(new DhdFirstDetection.Outcome(null, null));
+            press();
+            press();
+
+            detection.verify(() -> DhdFirstDetection.detectIn(player.getUniqueId(), clicked, BlockFace.NORTH, ring, "Sign"), times(3));
+        }
+        assertSame(ring, StargateManager.getPlayerBuilderShape(player), "the choice outlives presses that found no gate");
+        assertEquals("Sign", StargateManager.getPlayerBuilderDhd(player));
+    }
+
+    @Test
+    void theChoiceEndsWhenTheBuildDoes()
+    {
+        StargateManager.addPlayerBuilderRing(player, ring, "Sign");
+
+        StargateManager.finishPlayerBuild(player);
+
+        assertNull(StargateManager.getPlayerBuilderShape(player));
+        assertNull(StargateManager.getPlayerBuilderDhd(player));
+    }
+
+    @Test
+    void aVersion2ChoiceIsStillSpentByTheFirstAsk()
+    {
+        StargateManager.addPlayerBuilderShape(player, ring);
+
+        assertSame(ring, StargateManager.getPlayerBuilderShape(player));
+        assertNull(StargateManager.getPlayerBuilderShape(player));
     }
 
     @Test

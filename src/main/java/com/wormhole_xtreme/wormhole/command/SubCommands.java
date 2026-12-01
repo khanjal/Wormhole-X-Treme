@@ -1745,10 +1745,20 @@ public final class SubCommands
                 .filter(name -> ShapeAliases.expand(name).alias() != null))
             : V3ShapeRegistry.getRings().keySet().stream();
         return Stream.concat(StargateShapeRegistry.getStargateShapes().keySet().stream(), rings).distinct()
-            .filter(name -> !buildableOnly || StargateShapeRegistry.isEnabled(ShapeAliases.ringOf(name)))
+            .filter(name -> !buildableOnly || isBuildable(name))
             .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(p))
             .sorted()
             .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /**
+     * Whether a build word is on offer: an old paired name that has become a ring and a DHD type
+     * follows its ring's switch, anything else follows its own. The ring's switch is not asked for a
+     * name that is no alias here, since a v2 shape of the same name is still a shape of its own.
+     */
+    private static boolean isBuildable(final String name)
+    {
+        return StargateShapeRegistry.isEnabled(ShapeAliases.expand(name).alias() != null ? ShapeAliases.ringOf(name) : name);
     }
 
     private static List<String> gateNames(final String typed)
