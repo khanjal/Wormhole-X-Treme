@@ -420,9 +420,14 @@ public class StargateYamlManager
         {
             return null;
         }
-        s.setDhdType(V3ShapeRegistry.getDhds().keySet().stream()
-            .filter(type -> type.equalsIgnoreCase(resolved.alias().dhdType())).findFirst().orElse(resolved.alias().dhdType()));
-        return V3ShapeRegistry.getRings().get(resolved.alias().ring());
+        final StargateShape ring = V3ShapeRegistry.getRings().get(resolved.alias().ring());
+        // The type only with its ring: a gate whose ring is not loaded keeps its old name, and nothing about it changes.
+        if (ring != null)
+        {
+            s.setDhdType(V3ShapeRegistry.getDhds().keySet().stream()
+                .filter(type -> type.equalsIgnoreCase(resolved.alias().dhdType())).findFirst().orElse(resolved.alias().dhdType()));
+        }
+        return ring;
     }
 
     /**

@@ -183,6 +183,21 @@ class SwitchUpgradeTest
     }
 
     @Test
+    void aSignDialIsKeptWhileItsRingIsAnEditedVersion2CopyBecauseNothingStandsInForIt() throws Exception
+    {
+        aFolderAsRelease114LeftIt();
+        final Path standard = dir.toPath().resolve("Standard.shape");
+        Files.writeString(standard, text(standard).replace("LIGHT_TICKS = 10", "LIGHT_TICKS = 4"), StandardCharsets.UTF_8);
+
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.retireUntouched(dir);
+
+        assertTrue(new File(dir, "StandardSignDial.shape").isFile(), "untouched, but the Standard ring it stands for is not loaded");
+        assertFalse(new File(dir, "StandardSignDial.shape.old").exists());
+        assertTrue(new File(dir, "HorizontalSignDial.shape.old").exists(), "the one whose ring is loaded is retired");
+    }
+
+    @Test
     void aSecondStartChangesNothingMore() throws Exception
     {
         aFolderAsRelease114LeftIt();

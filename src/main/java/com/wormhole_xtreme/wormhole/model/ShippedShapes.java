@@ -221,6 +221,13 @@ final class ShippedShapes
             {
                 continue;
             }
+            if (!standsInFor(directory, name, shipped))
+            {
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                    + " is no longer shipped, but the ring and DHD type that stand in for it are not both loaded here, so it was"
+                    + " left as it is and keeps working.");
+                continue;
+            }
             try
             {
                 final String onDisk = hash(Files.readString(file.toPath(), StandardCharsets.UTF_8));
@@ -250,6 +257,23 @@ final class ShippedShapes
                 WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not retire gate shape " + name, e);
             }
         }
+    }
+
+    /**
+     * Whether the ring and the DHD type an old paired name stands for will both be loaded: only then may the file of that
+     * name go. An edited copy of the ring keeps the ring's name as a version 2 shape (so the new ring is not installed over it),
+     * and with no ring there is nothing for the old name to stand for; the gates and builds that use it need the file.
+     */
+    private static boolean standsInFor(final File directory, final String fileName, final Set<String> shipped)
+    {
+        final java.util.Optional<ShapeAliases.Alias> alias = ShapeAliases.resolve(fileName.replace(".shape", ""));
+        if (alias.isEmpty())
+        {
+            return true;
+        }
+        final String ringFile = alias.get().ring() + ".shape";
+        return V3_RING_NAMES.contains(ringFile) && DHD_NAMES.contains(alias.get().dhdType() + ".shape")
+            && editedLegacyCopies(directory, List.of(ringFile), shipped).isEmpty();
     }
 
     /**

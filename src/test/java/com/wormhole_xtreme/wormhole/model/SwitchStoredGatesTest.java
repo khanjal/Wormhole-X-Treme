@@ -189,6 +189,26 @@ class SwitchStoredGatesTest
     }
 
     @Test
+    void anOldNameIsGivenItsDhdTypeOnlyWhenItsRingResolved() throws Exception
+    {
+        saveAsRelease114("odd-case", "StandardSignDial", true);
+        final File rings = new File(tempDir, "rings");
+        assertTrue(rings.mkdirs());
+        // A ring whose name differs in case: the alias finds it loaded, the registry's exact lookup does not.
+        Files.writeString(new File(rings, "Standard.shape").toPath(),
+            Files.readString(new File("src/main/resources/shapes/gate/Standard.shape").toPath()).replace("Name=Standard", "Name=standard"),
+            StandardCharsets.UTF_8);
+        V3ShapeRegistry.load(rings, new File("src/main/resources/shapes/dhd"));
+
+        StargateYamlManager.loadStargates(server, gatesDir());
+
+        final Stargate loaded = StargateManager.getStargate("odd-case");
+        assertNotNull(loaded);
+        assertNull(loaded.getStoredDhdType(), "no DHD type is written for a gate that stays on its old name");
+        assertEquals("StandardSignDial", loaded.getGateShapeName());
+    }
+
+    @Test
     void aFileThatNamesItsOwnDhdTypeKeepsItWhateverTheOldNameSays() throws Exception
     {
         saveAsRelease114("odd", "StandardSignDial", true);
