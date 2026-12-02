@@ -161,7 +161,10 @@ class SwitchRegenStoredGatesTest
         final int hx = ox + (actIdx - 1) * facing.getModX() + aPos[2] * right.getModX();
         final int hy = oy + aPos[1];
         final int hz = oz + (actIdx - 1) * facing.getModZ() + aPos[2] * right.getModZ();
-        return blockAt(hx, hy, hz).getRelative(facing);
+        // The button itself, which a regeneration needs to find still standing where the gate stored it.
+        final Block button = blockAt(hx, hy, hz).getRelative(facing);
+        placed.put(key(button.getX(), button.getY(), button.getZ()), Material.STONE_BUTTON);
+        return button;
     }
 
     private void place(final int ox, final int oy, final int oz, final BlockFace facing, final BlockFace right,

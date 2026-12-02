@@ -175,6 +175,8 @@ class SwitchUpgradeTest
         assertNotEquals(text(sign), mine, "the edit is a real one");
         Files.writeString(sign, mine, StandardCharsets.UTF_8);
 
+        // As a start does it: the update first, so the rings the old names stand for are version 3 when retiring looks.
+        ShippedShapes.updateUntouched(dir);
         ShippedShapes.retireUntouched(dir);
 
         assertEquals(mine, text(sign));
@@ -195,6 +197,49 @@ class SwitchUpgradeTest
         assertTrue(new File(dir, "StandardSignDial.shape").isFile(), "untouched, but the Standard ring it stands for is not loaded");
         assertFalse(new File(dir, "StandardSignDial.shape.old").exists());
         assertTrue(new File(dir, "HorizontalSignDial.shape.old").exists(), "the one whose ring is loaded is retired");
+    }
+
+    @Test
+    void aSignDialIsKeptWhileItsUntouchedRingStaysVersion2BecauseTheOwnersOldCopyBlockedTheUpdate() throws Exception
+    {
+        aFolderAsRelease114LeftIt();
+        // Standard.shape is the untouched 1.14 file, but the owner keeps their own Standard.shape.old beside it, so
+        // the update skips it: Standard stays version 2 and no ring is there for StandardSignDial to stand for.
+        Files.writeString(dir.toPath().resolve("Standard.shape.old"), "# my own backup", StandardCharsets.UTF_8);
+        Files.writeString(dir.toPath().resolve("Horizontal.shape.old"), "# my own backup", StandardCharsets.UTF_8);
+
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.retireUntouched(dir);
+
+        assertEquals(ShapeKind.LEGACY, kindOf("Standard.shape"), "the update was skipped");
+        assertTrue(new File(dir, "StandardSignDial.shape").isFile(), "so the sign dial that needs it is not retired");
+        assertTrue(new File(dir, "HorizontalSignDial.shape").isFile(), "nor is the other, for the same reason");
+        assertFalse(new File(dir, "StandardSignDial.shape.old").exists());
+    }
+
+    @Test
+    void theStartThatRetiresTheSignDialsWarnsOnceAboutTheNewSignPermissionAndNoLaterStartDoes() throws Exception
+    {
+        aFolderAsRelease114LeftIt();
+
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.retireUntouched(dir);
+
+        verify(plugin, times(1)).prettyLog(eq(Level.WARNING), contains("wormhole.build-dhd.sign"));
+
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.retireUntouched(dir);
+
+        verify(plugin, times(1)).prettyLog(eq(Level.WARNING), contains("wormhole.build-dhd.sign"));
+    }
+
+    @Test
+    void aFolderWithNoSignDialToRetireGetsNoSuchWarning() throws Exception
+    {
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.retireUntouched(dir);
+
+        verify(plugin, never()).prettyLog(eq(Level.WARNING), contains("wormhole.build-dhd.sign"));
     }
 
     @Test

@@ -189,15 +189,17 @@ public final class GateInteractionHandler
         final Stargate newGate = detectGateDesign(player, clickedBlock, facing);
         if (newGate == null)
         {
-            if (!building)
-            {
-                hintToBuildFirst(player, clickedBlock, facing);
-            }
             // The player may have clicked beside the DHD rather than on it, so probe the
             // surrounding blocks. See findGateFromNearbyDial for why this is filtered
             // rather than brute-forced.
             if (!findGateFromNearbyDial(clickedBlock, player))
             {
+                // Only when no nearby gate has just been announced: "build first" and "/wormhole gate complete"
+                // are different answers to the same press.
+                if (!building)
+                {
+                    hintToBuildFirst(player, clickedBlock, facing);
+                }
                 WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, player.getName() + " has pressed a button or lever but did not find any properly created gates.");
             }
             return false;
@@ -213,7 +215,9 @@ public final class GateInteractionHandler
      */
     private static void hintToBuildFirst(final Player player, final Block clickedBlock, final BlockFace facing)
     {
+        // The once-a-minute check goes before the one that reads up to 2,000 blocks, so repeat presses do not pay for it.
         if (V3ShapeRegistry.getRings().isEmpty()
+            || !com.wormhole_xtreme.wormhole.logic.BuildHint.due(player.getUniqueId())
             || !com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.mightBeDhd(clickedBlock, facing)
             || !WXPermissions.checkWXPermissions(player, PermissionType.BUILD)
             || !com.wormhole_xtreme.wormhole.logic.BuildHint.tryAcquire(player.getUniqueId()))

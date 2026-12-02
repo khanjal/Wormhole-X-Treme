@@ -291,9 +291,23 @@ public final class DhdFirstDetection
     {
         if (fittingsMoved(existing, bound))
         {
-            return new Outcome(keepFittings(existing, bound), null);
+            // Kept only while the press the gate stored is still there: a gate whose DHD is broken or gone must not
+            // be regenerated from positions nothing stands at, which is the nothing it found before 2.0.
+            return pressStands(existing) ? new Outcome(keepFittings(existing, bound), null) : Outcome.NONE;
         }
         return dhdStands ? new Outcome(bound, null) : Outcome.NONE;
+    }
+
+    /** Whether the button (or lever) the gate recorded for its dial is still at the recorded position. */
+    private static boolean pressStands(final Stargate existing)
+    {
+        final Block press = existing.getGateDialLeverBlock();
+        if (press == null)
+        {
+            return false;
+        }
+        final Material type = press.getType();
+        return MaterialUtils.isButton(type) || (type == Material.LEVER);
     }
 
     /** A DHD type standing at a holder without asking the world whether its cells are there. */

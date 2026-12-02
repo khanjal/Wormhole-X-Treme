@@ -736,6 +736,8 @@ public final class StargateShapeRegistry
         {
             // Rings and DHD types are read together, so one file changing is read with the rest.
             V3ShapeRegistry.loadAll();
+            // A ring's frame material is a structure material a click may be on, so the set is read again.
+            rebuildKnownStructureMaterials();
             return result;
         }
         if (result.isValid())

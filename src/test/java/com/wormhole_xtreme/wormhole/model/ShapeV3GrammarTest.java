@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.io.IOException;
@@ -584,6 +586,21 @@ class ShapeV3GrammarTest
             v3.verify(V3ShapeRegistry::loadAll);
         }
         assertFalse(StargateShapeRegistry.isStargateShape("TestRing"), "a ring is not a gate shape");
+    }
+
+    @Test
+    void reloadingARingFileLearnsItsFrameMaterialAsAKnownStructureMaterial()
+    {
+        final RingShape ring = mock(RingShape.class);
+        when(ring.getShapeStructureMaterial()).thenReturn(org.bukkit.Material.GILDED_BLACKSTONE);
+        try (org.mockito.MockedStatic<V3ShapeRegistry> v3 = mockStatic(V3ShapeRegistry.class))
+        {
+            v3.when(V3ShapeRegistry::getRings).thenReturn(java.util.Map.of("TestRing", ring));
+
+            assertTrue(StargateShapeRegistry.replaceIfValid(ring()).isValid());
+
+            assertTrue(StargateShapeRegistry.getKnownStructureMaterials().contains(org.bukkit.Material.GILDED_BLACKSTONE));
+        }
     }
 
     // ---- loaders --------------------------------------------------------------------------

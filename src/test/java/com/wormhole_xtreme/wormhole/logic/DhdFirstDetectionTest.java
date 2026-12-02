@@ -270,6 +270,83 @@ class DhdFirstDetectionTest
         assertEquals(93, gate.getGateDialSignBlock().getZ());
     }
 
+    private static final String[] STANDARD_RING = withName(RING, "Standard");
+
+    private static final String[] SIGN_TYPE = {"Name=Sign", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"};
+
+    private static String[] withName(final String[] lines, final String name)
+    {
+        final String[] copy = lines.clone();
+        copy[0] = "Name=" + name;
+        return copy;
+    }
+
+    /** A sign DHD with its sign hung, in front of a ring built at the usual place. */
+    private Block aSignDhdInFrontOfTheStandardRing() throws Exception
+    {
+        load(STANDARD_RING, PLAIN, SIGN_TYPE);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 64, 94), Material.STONE);
+        placed.put(key(2, 65, 94), Material.STONE);
+        placed.put(key(2, 65, 93), Material.OAK_WALL_SIGN);
+        final Sign state = mock(Sign.class);
+        final SignSide side = mock(SignSide.class);
+        when(side.getLine(anyInt())).thenReturn("");
+        when(state.getSide(Side.FRONT)).thenReturn(side);
+        states.put(key(2, 65, 93), state);
+        return blockAt(2, 64, 93);
+    }
+
+    @Test
+    void aHandBuiltSignGateIsNotFoundWhileTheOldSignDialNameIsTurnedOff() throws Exception
+    {
+        final Block button = aSignDhdInFrontOfTheStandardRing();
+        setEnabled("StandardSignDial", false);
+        try
+        {
+            assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "Standard with a Sign DHD is StandardSignDial");
+        }
+        finally
+        {
+            setEnabled("StandardSignDial", true);
+        }
+        DhdNegativeCache.clear();
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "and found again once it is on");
+    }
+
+    @Test
+    void aSignGateAlreadyStandingKeepsBeingRematchedWhileItsOldNameIsTurnedOff() throws Exception
+    {
+        final Block button = aSignDhdInFrontOfTheStandardRing();
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(gate);
+        StargateManager.registerStargate(gate);
+        setEnabled("StandardSignDial", false);
+        try
+        {
+            final Stargate again = DhdFirstDetection.redetectGate(gate, button, BlockFace.NORTH).gate();
+
+            assertNotNull(again, "a gate that was built keeps working: only new building is switched off");
+            assertEquals("Sign", again.getDhdType());
+        }
+        finally
+        {
+            setEnabled("StandardSignDial", true);
+        }
+    }
+
+    private static void setEnabled(final String name, final boolean on)
+    {
+        try
+        {
+            StargateShapeRegistry.setEnabled(name, on);
+        }
+        catch (final RuntimeException noShapeFolderInATest)
+        {
+            // the choice could not be saved here; what is held in memory is what the code under test reads
+        }
+    }
+
     @Test
     void aSignDhdWithNoSignIsPlain() throws Exception
     {
@@ -822,6 +899,46 @@ class DhdFirstDetectionTest
 
         assertNotNull(again, "the ring's frame is within the recorded blocks, which are more than the frame");
         assertEquals(16, again.getGateStructureBlocks().size());
+    }
+
+    private static final String[] WITH_IRIS = {"Name=WithIris", "Version=3", "Type=DHD", "Layer#1=", "[S:IA]", "[S:A]"};
+
+    /** A gate whose iris lever stands where its old shape put it, not where its DHD type does (a 1.14 Horizontal). */
+    private Stargate aGateWithItsIrisLeverMovedAway() throws Exception
+    {
+        load(RING, WITH_IRIS);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 65, 94), Material.STONE);
+        final Block button = dhdAt(2, 64, 94);
+        placed.put(key(2, 64, 93), Material.STONE_BUTTON);
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(gate);
+        gate.setGateIrisLeverBlock(blockAt(7, 65, 93));
+        StargateManager.registerStargate(gate);
+        return gate;
+    }
+
+    @Test
+    void fittingsWhereTheOldShapePutThemAreKeptWhileTheGatesButtonIsStillThere() throws Exception
+    {
+        final Stargate gate = aGateWithItsIrisLeverMovedAway();
+
+        final Stargate again = DhdFirstDetection.redetectGate(gate, gate.getGateDialLeverBlock(), BlockFace.NORTH).gate();
+
+        assertNotNull(again);
+        assertEquals(7, again.getGateIrisLeverBlock().getX(), "the iris lever stays where it was");
+    }
+
+    @Test
+    void fittingsAreNotKeptForAGateWhoseButtonAndDhdAreGone() throws Exception
+    {
+        final Stargate gate = aGateWithItsIrisLeverMovedAway();
+        placed.remove(key(2, 64, 93));
+        placed.remove(key(2, 64, 94));
+        placed.remove(key(2, 65, 94));
+
+        assertNull(DhdFirstDetection.redetectGate(gate, gate.getGateDialLeverBlock(), BlockFace.NORTH).gate(),
+            "nothing stands at the stored press, so there is nothing to regenerate from");
     }
 
     @Test

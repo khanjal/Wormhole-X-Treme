@@ -216,27 +216,40 @@ final class ShippedShapes
         {
             return;
         }
+        boolean retiredAny = false;
         for (final String name : retired)
         {
-            retireOne(directory, name, shipped);
+            retiredAny |= retireOne(directory, name, shipped) && ShapeAliases.resolve(name.replace(SHAPE_EXTENSION, "")).isPresent();
+        }
+        if (retiredAny)
+        {
+            // Said on the start that retires them and never again: the files are gone from the folder after it.
+            WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "The sign-dial gate shapes are no longer shipped. Building"
+                + " a sign gate is now governed by the permission wormhole.build-dhd.sign (default true), not by"
+                + " wormhole.build.standardsigndial or wormhole.build.horizontalsigndial. A rank that kept players from"
+                + " building sign gates by withholding those two needs wormhole.build-dhd.sign set to false.");
         }
     }
 
-    /** One retired file: renamed to {@code .old} if untouched and its replacement is loaded, else left as it is. */
-    private static void retireOne(final File directory, final String name, final Set<String> shipped)
+    /**
+     * One retired file: renamed to {@code .old} if untouched and its replacement is loaded, else left as it is.
+     *
+     * @return true if it was renamed
+     */
+    private static boolean retireOne(final File directory, final String name, final Set<String> shipped)
     {
         final File file = new File(directory, name);
         final File backup = new File(directory, name + BACKUP_SUFFIX);
         if (!file.isFile())
         {
-            return;
+            return false;
         }
         if (!standsInFor(directory, name, shipped))
         {
             WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
                 + " is no longer shipped, but the ring and DHD type that stand in for it are not both loaded here, so it was"
                 + " left as it is and keeps working.");
-            return;
+            return false;
         }
         try
         {
@@ -260,12 +273,14 @@ final class ShippedShapes
                 Files.move(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
                     + " is no longer shipped; it is kept as " + name + BACKUP_SUFFIX + ".");
+                return true;
             }
         }
         catch (final IOException e)
         {
             WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not retire gate shape " + name, e);
         }
+        return false;
     }
 
     /**
@@ -282,7 +297,31 @@ final class ShippedShapes
         }
         final String ringFile = alias.get().ring() + SHAPE_EXTENSION;
         return V3_RING_NAMES.contains(ringFile) && DHD_NAMES.contains(alias.get().dhdType() + SHAPE_EXTENSION)
-            && editedLegacyCopies(directory, List.of(ringFile), shipped).isEmpty();
+            && editedLegacyCopies(directory, List.of(ringFile), shipped).isEmpty() && !isLegacyOnDisk(directory, ringFile);
+    }
+
+    /**
+     * Whether a file is there as a version 2 shape, whoever wrote it. An untouched 1.14 copy counts: when the owner's own
+     * {@code .old} beside it made the update skip it, it stays version 2, and no ring of that name is loaded.
+     * A file that is not there does not, as the missing ring is installed after the retiring.
+     */
+    private static boolean isLegacyOnDisk(final File directory, final String name)
+    {
+        final File file = new File(directory, name);
+        if (!file.isFile())
+        {
+            return false;
+        }
+        try
+        {
+            return ShapeHeader.read(Files.readString(file.toPath(), StandardCharsets.UTF_8).split("\\R", -1)).kind()
+                == ShapeKind.LEGACY;
+        }
+        catch (final IOException | RuntimeException e)
+        {
+            // Unreadable: not shown to be a ring, so the old file stays.
+            return true;
+        }
     }
 
     /**

@@ -280,6 +280,42 @@ class RingBuildPressTest
     }
 
     @Test
+    void repeatPressesInTheSameMinuteDoNotPayForTheBlockReadsAtAll()
+    {
+        com.wormhole_xtreme.wormhole.logic.BuildHint.clear(player.getUniqueId());
+        try (MockedStatic<DhdFirstDetection> detection = mockStatic(DhdFirstDetection.class, Mockito.CALLS_REAL_METHODS);
+             MockedStatic<WXPermissions> perms = mockStatic(WXPermissions.class))
+        {
+            detection.when(() -> DhdFirstDetection.mightBeDhd(any(), any())).thenReturn(true);
+            perms.when(() -> WXPermissions.checkWXPermissions(eq(player), any(WXPermissions.PermissionType.class))).thenReturn(true);
+            for (int i = 0; i < 3; i++)
+            {
+                press();
+            }
+
+            detection.verify(() -> DhdFirstDetection.mightBeDhd(any(), any()), times(1));
+        }
+    }
+
+    @Test
+    void aPressBesideAGateJustAnnouncedGetsNoBuildFirstHintAsWell()
+    {
+        com.wormhole_xtreme.wormhole.logic.BuildHint.clear(player.getUniqueId());
+        try (MockedStatic<DhdFirstDetection> detection = mockStatic(DhdFirstDetection.class, Mockito.CALLS_REAL_METHODS);
+             MockedStatic<GateInteractionHandler> handler = mockStatic(GateInteractionHandler.class, Mockito.CALLS_REAL_METHODS);
+             MockedStatic<WXPermissions> perms = mockStatic(WXPermissions.class))
+        {
+            detection.when(() -> DhdFirstDetection.mightBeDhd(any(), any())).thenReturn(true);
+            handler.when(() -> GateInteractionHandler.findGateFromNearbyDial(any(), any())).thenReturn(true);
+            perms.when(() -> WXPermissions.checkWXPermissions(eq(player), any(WXPermissions.PermissionType.class))).thenReturn(true);
+
+            press();
+        }
+
+        verify(player, never()).sendMessage(plainContains("/wormhole gate build <ring>"));
+    }
+
+    @Test
     void aPressOnAnOrdinaryButtonFarFromAnyFrameIsNeverRemarkedOn()
     {
         pressWithNothingBeingBuilt(false, 2);

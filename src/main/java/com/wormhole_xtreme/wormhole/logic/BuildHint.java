@@ -24,6 +24,23 @@ public final class BuildHint
     private BuildHint() {}
 
     /**
+     * Whether a hint would be allowed now, without counting one: the cheap check to make before the costly ones.
+     *
+     * @param player
+     *            who pressed
+     * @return true if {@link #tryAcquire} would say yes
+     */
+    public static boolean due(final UUID player)
+    {
+        if (player == null)
+        {
+            return false;
+        }
+        final Long before = LAST.get(player);
+        return before == null || clock.getAsLong() - before >= INTERVAL_MS;
+    }
+
+    /**
      * @param player
      *            who pressed
      * @return true if they may be told now, and counts it
