@@ -5,9 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +13,8 @@ import java.util.TreeMap;
 import org.bukkit.block.BlockFace;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
@@ -33,20 +32,17 @@ import com.wormhole_xtreme.wormhole.model.window.WindowShape.Spot;
  */
 class HorizonRippleShapesTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
-
     @AfterEach
     void tearDown() throws ReflectiveOperationException
     {
         PluginTestSupport.remove();
     }
 
-    private static boolean deep(final String name, final BlockFace looking) throws Exception
+    private static boolean deep(final ShapeSource source, final String name, final BlockFace looking) throws Exception
     {
         PluginTestSupport.install(mock(WormholeXTreme.class));
-        final Stargate3DShape shape =
-            new Stargate3DShape(Files.readAllLines(SHAPE_DIR.resolve(name + ".shape")).toArray(new String[0]));
-        final GateGrid grid = GateBlueprint.inFrontOf(shape, 0, 64, 0, looking);
+        final Stargate3DShape shape = source.load(name);
+        final GateGrid grid = source.gridAtHolder(shape, 0, 64, 0, looking.getOppositeFace());
         final List<Spot> opening = GateBlueprint.openingOf(shape, grid).stream()
             .map(cell -> new Spot(cell.x(), cell.y(), cell.z())).toList();
         final List<Spot> frame = GateBlueprint.of(shape, grid).stream()
@@ -54,17 +50,19 @@ class HorizonRippleShapesTest
         return HorizonRipple.isDeep(grid.facing(), opening, frame);
     }
 
-    @Test
-    void grandAndMassiveHaveARingInFrontAndTheOthersDoNot() throws Exception
+    @ParameterizedTest
+    @EnumSource(ShapeSource.class)
+    void grandAndMassiveHaveARingInFrontAndTheOthersDoNot(final ShapeSource source) throws Exception
     {
         final Map<String, Boolean> expected = new TreeMap<>(Map.of("Grand", true, "Massive", true, "Standard", false,
             "StandardSignDial", false, "Large", false, "Minimal", false, "MinimalSignDial", false));
+        expected.keySet().removeIf(name -> !source.has(name));
         for (final BlockFace looking : new BlockFace[] { BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST })
         {
             final Map<String, Boolean> found = new TreeMap<>();
             for (final String name : expected.keySet())
             {
-                found.put(name, deep(name, looking));
+                found.put(name, deep(source, name, looking));
             }
             assertEquals(expected, found, "built looking " + looking);
         }

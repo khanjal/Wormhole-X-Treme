@@ -581,8 +581,9 @@ public final class StargateShapeRegistry
             }
             if (ShapeHeader.read(fileLines.toArray(new String[0])).isV3())
             {
-                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Shape file " + fi.getName()
-                    + " is a Version=3 shape, which gate detection does not use yet; skipping it.");
+                // A ring or DHD type: the version 3 registry loads it (V3ShapeRegistry), so this one has nothing to do with it.
+                WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, "Shape file " + fi.getName()
+                    + " is a Version=3 file, read by the ring registry rather than as a version 2 shape.");
                 return;
             }
             final StargateShape shape = StargateShapeFactory.createShapeFromFile(fileLines.toArray(new String[fileLines.size()]));

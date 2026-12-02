@@ -86,6 +86,7 @@ Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the D
 - `Standard`, `Horizontal`, `Large`, `Grand` and `Massive` are `Version=3` rings (no DHD cells), and the `Plain` and `Sign` DHD types are written to `shapes/dhd/` at startup. `StandardSignDial` and `HorizontalSignDial` are no longer shipped. `Minimal` and `MinimalSignDial` stay version 2 files for now.
 - An untouched shipped file is replaced at startup and the old one kept as `<name>.shape.old`, as for any updated shape. An edited copy is left exactly where it is, keeps working as a legacy shape with its DHD built in, and is named once in the log; delete or rename it and restart to take the new ring.
 - Gates already built load and work unchanged, and nothing stored is rewritten until the gate is next saved. One saved as `StandardSignDial` or `HorizontalSignDial` loads as its ring with a `Sign` DHD and is saved that way. The old names stay as presets through 2.x (`gate build StandardSignDial` is `Standard` with `dhd=Sign`) and go in 3.0.
+- An old paired name can still be turned off: a `standardsigndial` line in `disabled-shapes.txt`, or `gate shapes disable StandardSignDial`, keeps sign gates off for `Standard` however they are asked for (`gate build StandardSignDial`, `gate build Standard dhd=Sign`, a hand-built one). `gate shapes enable|disable` accept the old names through 2.x.
 - A server that withheld `wormhole.build.standardsigndial` to keep sign gates from a rank sets `wormhole.build-dhd.sign` to false for it instead. Everyone has `wormhole.build-dhd.<type>` unless it is set false, and `wormhole.build.<ring>` still gates the ring.
 - Build a ring with `gate build <ring>`, or ask for `/wormhole complete <name>`, before pressing its DHD button: the DHD is found first and the ring from it, within 12 blocks, and a press with neither is not searched for a ring.
 - bStats `gate_shapes` counts the rings and a new `dhd_types` pie counts `Plain`, `Sign` and `custom`.
@@ -100,15 +101,15 @@ Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the D
 
 ### Internals
 
-- **Every build path can work from a ring and a DHD type.** `/wormhole gate build <shape> [dhd=<type>] [dhd-distance=<blocks>]`, its preview and placing, the console build (`dhd=`, `dhd-distance=`), `regen -shape` and the dial spin, light order and regenerate of a ring gate take a version 3 ring with a DHD type, and each asks for `wormhole.build-dhd.<type>`. A DHD press after `gate build <ring>` looks for that ring only. With no ring loaded nothing changes, and nothing ships in that format yet.
+- **Every build path can work from a ring and a DHD type.** `/wormhole gate build <shape> [dhd=<type>] [dhd-distance=<blocks>]`, its preview and placing, the console build (`dhd=`, `dhd-distance=`), `regen -shape` and the dial spin, light order and regenerate of a ring gate take a version 3 ring with a DHD type, and each asks for `wormhole.build-dhd.<type>`. A DHD press after `gate build <ring>` looks for that ring only. With no ring loaded nothing changes; the five shipped rings are in that format.
 
-- **A preview can stand a version 3 ring with its DHD.** The blueprint, the build guide and placement work from a ring and a DHD type (the DHD at the ring's own spot or a chosen distance behind it, never in its opening, woosh or exits). Nothing a player can type reaches it yet.
+- **A preview can stand a version 3 ring with its DHD.** The blueprint, the build guide and placement work from a ring and a DHD type (the DHD at the ring's own spot or a chosen distance behind it, never in its opening, woosh or exits). `gate build <ring>` and the console build reach it.
 
-- **Version 3 rings are detected from their DHD.** With a `Version=3` ring in `shapes/gate/` and a DHD type in `shapes/dhd/`, a player who has just asked to complete a gate and then presses a button finds the ring within 12 blocks (at most 16) and binds both; one press reads at most 70,000 blocks, never loads a chunk, and an ordinary button press never searches. Nothing ships in that format yet, and a gate a version 2 shape matches is found as before.
+- **Version 3 rings are detected from their DHD.** With a `Version=3` ring in `shapes/gate/` and a DHD type in `shapes/dhd/`, a player who has just asked to complete a gate and then presses a button finds the ring within 12 blocks (at most 16) and binds both; one press reads at most 70,000 blocks, never loads a chunk, and an ordinary button press never searches. The five shipped rings are in that format, and a gate a version 2 shape matches is found as before.
 
 - **A gate knows its DHD type.** Each gate now lists its DHD (button, dial sign, iris lever) with a type, `Plain` or `Sign`, worked out from the saved gate and written to the gate file as an optional `DhdType`. Nothing a player sees changes, and a 1.14 build still reads the file.
 
-- **Shape files gain a version 3 grammar, not used yet.** A `Version=3` file is a ring (no DHD cells, an optional `:DHD`) or, with `Type=DHD`, a DHD type; the validator checks both, `shapes/dhd/` is read into a registry nothing consumes, and the gate registry skips them. No shipped shape changes.
+- **Shape files gain a version 3 grammar.** A `Version=3` file is a ring (no DHD cells, an optional `:DHD`) or, with `Type=DHD`, a DHD type; the validator checks both, `shapes/dhd/` is read into the DHD registry, and the version 2 registry leaves them to it.
 
 ## 1.14.0 (unreleased)
 
