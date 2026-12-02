@@ -165,9 +165,12 @@ public class WorldUtils
     }
 
     /**
-     * Force-loads the 3x3 chunk neighbourhood centred on the given location.
-     * Called when a stargate connection is established so the destination terrain
-     * is ready before any entity teleports through.
+     * Loads the 3x3 chunk neighbourhood centred on the given location, for an arrival a moment from now.
+     *
+     * <p>Holds nothing. {@code World.loadChunk} adds a plugin ticket of its own that nothing counts and only
+     * {@code unloadChunkRequest} removes (CraftWorld adds {@code TicketType.PLUGIN} at radius 1), so calling it
+     * on every walk-through left chunks ticking after everyone had gone; {@code getChunkAt} loads and leaves the
+     * server to let go. What keeps an open wormhole's chunks is {@code GateChunkHolds}.
      *
      * @param loc the centre of the area to pre-load
      */
@@ -192,19 +195,8 @@ public class WorldUtils
     /**
      * Loads one chunk, and keeps going if it cannot.
      *
-     * <p>Asked of a chunk the server already has too. A chunk that is resident only because something loaded it a
-     * moment ago (a console build's search for the DHD, say) has no holder and is gone a tick later, so skipping it
-     * leaves the wormhole with an unloaded neighbourhood; the load call is what keeps the chunk, and it costs
-     * nothing on a chunk that is already there. A real server found out: a console-built ring gate dialled straight
-     * after its build lost the chunks round its opening, and nothing standing in it could be swept through.
-     *
-     * <p>Its own method rather than a third level of nesting inside the loop above. Guarding
-     * the log line -- which is worth doing, since the line was built on every pass whether or
-     * not anybody was listening -- put an {@code if} inside an {@code if} inside two loops
-     * inside a {@code try}, which is more shape than nine chunk loads deserve.
-     *
-     * <p>Each chunk keeps its own {@code try}, exactly as it had one inside the loop before:
-     * one chunk that cannot be loaded must not stop the eight around it from being.
+     * <p>Each chunk keeps its own {@code try}: one chunk that cannot be loaded must not stop the eight around it
+     * from being.
      *
      * @param w
      *            the world to load in
@@ -221,7 +213,7 @@ public class WorldUtils
             {
                 WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, "Pre-loading destination chunk (" + chunkX + "," + chunkZ + ") on: " + w.getName());
             }
-            w.loadChunk(chunkX, chunkZ);
+            w.getChunkAt(chunkX, chunkZ);
         }
         catch (final RuntimeException ignore) { /* pre-loading is an optimisation, not a requirement */ }
     }

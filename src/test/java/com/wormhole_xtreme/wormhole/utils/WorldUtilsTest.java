@@ -265,13 +265,12 @@ class WorldUtilsTest {
     void preLoadingADestinationCoversTheNineChunksAroundIt() {
         final World world = mock(World.class);
         when(world.getName()).thenReturn("w");
-        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(false);
 
         WorldUtils.forceLoadDestinationChunks(new Location(world, 0, 64, 0));
 
         for (int cx = -1; cx <= 1; cx++) {
             for (int cz = -1; cz <= 1; cz++) {
-                verify(world).loadChunk(cx, cz);
+                verify(world).getChunkAt(cx, cz);
             }
         }
     }
@@ -288,32 +287,31 @@ class WorldUtilsTest {
     void oneChunkThatWillNotLoadDoesNotStopTheRest() {
         final World world = mock(World.class);
         when(world.getName()).thenReturn("w");
-        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(false);
-        doThrow(new IllegalStateException("chunk is being generated")).when(world).loadChunk(0, 0);
+        when(world.getChunkAt(0, 0)).thenThrow(new IllegalStateException("chunk is being generated"));
 
         assertDoesNotThrow(() -> WorldUtils.forceLoadDestinationChunks(new Location(world, 0, 64, 0)));
 
         // The centre threw; the eight around it were still asked for.
-        verify(world).loadChunk(-1, -1);
-        verify(world).loadChunk(1, 1);
-        verify(world, times(9)).loadChunk(anyInt(), anyInt());
+        verify(world).getChunkAt(-1, -1);
+        verify(world).getChunkAt(1, 1);
+        verify(world, times(9)).getChunkAt(anyInt(), anyInt());
     }
 
     /**
-     * A chunk the server already has is asked for all the same.
+     * A pre-load never leaves a ticket behind.
      *
-     * <p>Resident is not held: a chunk a console build loaded a moment before the dial has nothing keeping it and
-     * goes a tick later, taking the wormhole's opening with it. Skipping it was how a real server lost the chunks
-     * round a ring gate dialled straight after it was built. Asking again costs nothing on a chunk that is there.
+     * <p>{@code World.loadChunk} adds a plugin ticket that nothing counts and only {@code unloadChunkRequest} removes
+     * (CraftWorld adds {@code TicketType.PLUGIN} at radius 1). Asked on every walk-through, it left chunks ticking after
+     * everyone had gone; {@code getChunkAt} loads and leaves the server to let go.
      */
     @Test
-    void preLoadingAsksForChunksTheServerAlreadyHasToo() {
+    void preLoadingNeverTakesATicketThatNothingWouldRelease() {
         final World world = mock(World.class);
         when(world.getName()).thenReturn("w");
-        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(false, true);
 
         WorldUtils.forceLoadDestinationChunks(new Location(world, 0, 64, 0));
 
-        verify(world, times(9)).loadChunk(anyInt(), anyInt());
+        verify(world, never()).loadChunk(anyInt(), anyInt());
     }
 }

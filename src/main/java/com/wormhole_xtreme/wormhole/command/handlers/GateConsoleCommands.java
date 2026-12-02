@@ -273,6 +273,11 @@ public final class GateConsoleCommands
     /**
      * Loads the chunks round a ring too: placing one finds its gate by searching from its DHD, and refuses unless every chunk
      * within the search's reach of the blocks is loaded, which nobody standing near would have seen to for a console.
+     *
+     * <p>Bounded: the ring's own span plus the DHD's reach and the margin on every side, which is about 20 to 25
+     * chunks for one console line, each loaded (and generated if need be) on the main thread. Through
+     * {@code World.getChunkAt}, which leaves no ticket behind: nothing here is held, and the server lets the chunks
+     * go once nothing needs them. What keeps an open gate's chunks is {@code GateChunkHolds}, from the dial.
      */
     private static void loadChunksAround(final World world, final List<GateBlueprint.Cell> cells)
     {

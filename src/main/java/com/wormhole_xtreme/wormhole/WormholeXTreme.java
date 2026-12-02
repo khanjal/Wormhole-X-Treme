@@ -62,6 +62,7 @@ import com.wormhole_xtreme.wormhole.plugin.PermissionsSupport;
 import com.wormhole_xtreme.wormhole.plugin.PlaceholderSupport;
 import com.wormhole_xtreme.wormhole.plugin.UpdateCheck;
 import com.wormhole_xtreme.wormhole.plugin.map.MapMarkers;
+import com.wormhole_xtreme.wormhole.model.GateChunkHolds;
 import com.wormhole_xtreme.wormhole.utils.ChunkTickets;
 import com.wormhole_xtreme.wormhole.utils.Messages;
 import com.wormhole_xtreme.wormhole.utils.PluginVersion;
@@ -403,6 +404,7 @@ public class WormholeXTreme extends JavaPlugin
             }
             // Bukkit drops the tickets themselves; a reload must not start with stale counts.
             ChunkTickets.clear();
+            GateChunkHolds.clear();
             // Holding items from the old instance would keep their entities alive across a reload.
             ItemGateTracker.clear();
             try

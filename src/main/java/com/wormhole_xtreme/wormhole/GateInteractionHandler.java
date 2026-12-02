@@ -337,7 +337,7 @@ public final class GateInteractionHandler
         if (outcome.gate() == null)
         {
             player.sendMessage(ChatText.error(Messages.get(player, "gate.design.ring-not-found",
-                ChatText.name(ring.getShapeName()))));
+                ChatText.name(ring.getShapeName()), ChatText.command("/wormhole gate complete " + Complete.CANCEL))));
             return null;
         }
         // Found: the build is done. Until now the choice is kept, so a press that waited or found nothing is

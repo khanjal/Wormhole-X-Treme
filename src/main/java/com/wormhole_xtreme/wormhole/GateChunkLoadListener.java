@@ -5,7 +5,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
 
+import com.wormhole_xtreme.wormhole.model.GateChunkHolds;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
 import com.wormhole_xtreme.wormhole.model.mirror.MirrorFollow;
@@ -16,6 +18,18 @@ import com.wormhole_xtreme.wormhole.model.mirror.MirrorFollow;
  */
 public class GateChunkLoadListener implements Listener
 {
+    /**
+     * A world unloading takes the chunk tickets held in it with it, and nothing keeps counting them.
+     *
+     * @param event
+     *            the unload
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWorldUnload(final WorldUnloadEvent event)
+    {
+        GateChunkHolds.forgetWorld(event.getWorld().getUID());
+    }
+
     /**
      * Resolves the group of every gate whose first frame block is in the chunk that loaded.
      */
