@@ -252,6 +252,60 @@ class RingBuildPressTest
         assertNull(StargateManager.getPlayerBuilderDhd(player));
     }
 
+    // ---- a press with nothing being built -----------------------------------------------------------
+
+    private void pressWithNothingBeingBuilt(final boolean couldBeADhd, final int times)
+    {
+        try (MockedStatic<DhdFirstDetection> detection = mockStatic(DhdFirstDetection.class, Mockito.CALLS_REAL_METHODS);
+             MockedStatic<WXPermissions> perms = mockStatic(WXPermissions.class))
+        {
+            detection.when(() -> DhdFirstDetection.mightBeDhd(any(), any())).thenReturn(couldBeADhd);
+            perms.when(() -> WXPermissions.checkWXPermissions(eq(player), any(WXPermissions.PermissionType.class))).thenReturn(true);
+            for (int i = 0; i < times; i++)
+            {
+                press();
+            }
+        }
+    }
+
+    @Test
+    void aPressOnWhatCouldBeADhdWithNothingBeingBuiltSaysHowToStartOnceAMinute()
+    {
+        com.wormhole_xtreme.wormhole.logic.BuildHint.clear(player.getUniqueId());
+
+        pressWithNothingBeingBuilt(true, 3);
+
+        verify(player, times(1)).sendMessage(plainContains("/wormhole gate build <ring>"));
+        verify(player, times(1)).sendMessage(plainContains("/wormhole complete"));
+    }
+
+    @Test
+    void aPressOnAnOrdinaryButtonFarFromAnyFrameIsNeverRemarkedOn()
+    {
+        pressWithNothingBeingBuilt(false, 2);
+
+        verify(player, never()).sendMessage(plainContains("/wormhole gate build <ring>"));
+    }
+
+    @Test
+    void aPressWhileBuildingGetsTheRingMessageNotTheHint()
+    {
+        com.wormhole_xtreme.wormhole.logic.BuildHint.clear(player.getUniqueId());
+        StargateManager.addPlayerBuilderRing(player, ring, "Plain");
+        try (MockedStatic<DhdFirstDetection> detection = mockStatic(DhdFirstDetection.class, Mockito.CALLS_REAL_METHODS);
+             MockedStatic<WXPermissions> perms = mockStatic(WXPermissions.class))
+        {
+            detection.when(() -> DhdFirstDetection.mightBeDhd(any(), any())).thenReturn(true);
+            detection.when(() -> DhdFirstDetection.detectIn(any(), any(), any(), any(), any())).thenReturn(new DhdFirstDetection.Outcome(null, null));
+            perms.when(() -> WXPermissions.checkWXPermissions(eq(player), any(WXPermissions.PermissionType.class))).thenReturn(true);
+
+            press();
+        }
+
+        verify(player, never()).sendMessage(plainContains("nothing is being built"));
+        verify(player).sendMessage(plainContains("No finished Ring5 gate was found"));
+    }
+
     @Test
     void theChoiceEndsWhenTheBuildDoes()
     {

@@ -255,6 +255,15 @@ public class StargateManager
     }
 
     /**
+     * @return whether the player has said what they are building (a shape from {@code gate build}), and it has not lapsed
+     */
+    public static boolean hasBuildIntent(final Player p)
+    {
+        lapseStaleChoice(p);
+        return getPlayerBuilders().containsKey(p);
+    }
+
+    /**
      * Ends a ring build: the gate was found, the player cancelled or changed world.
      *
      * @param p

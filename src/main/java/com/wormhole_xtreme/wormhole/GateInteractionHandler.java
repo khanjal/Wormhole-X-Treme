@@ -185,9 +185,14 @@ public final class GateInteractionHandler
             return false;
         }
 
+        final boolean building = StargateManager.hasBuildIntent(player);
         final Stargate newGate = detectGateDesign(player, clickedBlock, facing);
         if (newGate == null)
         {
+            if (!building)
+            {
+                hintToBuildFirst(player, clickedBlock, facing);
+            }
             // The player may have clicked beside the DHD rather than on it, so probe the
             // surrounding blocks. See findGateFromNearbyDial for why this is filtered
             // rather than brute-forced.
@@ -199,6 +204,24 @@ public final class GateInteractionHandler
         }
         offerNewGate(player, clickedBlock, newGate);
         return true;
+    }
+
+    /**
+     * A press that could have been on a ring's DHD, with nothing being built, finds nothing and used to say nothing. Tells the
+     * player, once a minute, how to start: only where rings are loaded, to someone who may build, and for a block a DHD type
+     * fits with frame material close by, so a button on a wall far from any gate is never remarked on.
+     */
+    private static void hintToBuildFirst(final Player player, final Block clickedBlock, final BlockFace facing)
+    {
+        if (V3ShapeRegistry.getRings().isEmpty()
+            || !com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.mightBeDhd(clickedBlock, facing)
+            || !WXPermissions.checkWXPermissions(player, PermissionType.BUILD)
+            || !com.wormhole_xtreme.wormhole.logic.BuildHint.tryAcquire(player.getUniqueId()))
+        {
+            return;
+        }
+        player.sendMessage(ChatText.info(Messages.get(player, "gate.design.build-first",
+            ChatText.command("/wormhole gate build <ring>"), ChatText.command("/wormhole complete"))));
     }
 
     /**
