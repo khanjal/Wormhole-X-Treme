@@ -234,6 +234,63 @@ class CompleteCommandTest
     }
 
     /**
+     * A version 3 gate held for completion is read again as its own ring and DHD, not by version 2 detection, which cannot
+     * read a ring: a dial sign hung on its DHD after it was placed is taken up when it is completed.
+     */
+    @Test
+    void aRingGateHeldForCompletionIsReadAgainByItsOwnRingAndDhd() throws Exception
+    {
+        final Player player = builder("ringer");
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("ringread").toFile();
+        final java.io.File rings = new java.io.File(dir, "ring");
+        final java.io.File dhds = new java.io.File(dir, "dhd");
+        rings.mkdirs();
+        dhds.mkdirs();
+        java.nio.file.Files.write(new java.io.File(rings, "Ring5.shape").toPath(), java.util.List.of(
+            "Name=Ring5", "Version=3", "GateShape=", "", "Layer#1=", "[S][S][S][S][S]", "[S][P][P][P][S]", "[S][P][P][P][S]",
+            "[S][P][P][P][S]", "[S][S][S:EP][S][S]", ""));
+        java.nio.file.Files.write(new java.io.File(dhds, "Plain.shape").toPath(), java.util.List.of(
+            "Name=Plain", "Version=3", "Type=DHD", "Layer#1=", "[S:A]"));
+        com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.load(rings, dhds);
+        try
+        {
+            final Stargate held = new Stargate();
+            held.setGateName("Held");
+            held.setGateShape(com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().get("Ring5"));
+            StargateManager.addIncompleteStargate(player, held);
+            final Stargate signed = new Stargate();
+            signed.setGateName("Held");
+            signed.setGateSignPowered(true);
+            final Stargate[] completed = new Stargate[1];
+            try (MockedStatic<StargateHelper> helper = Mockito.mockStatic(StargateHelper.class);
+                MockedStatic<com.wormhole_xtreme.wormhole.logic.DhdFirstDetection> detection =
+                    Mockito.mockStatic(com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.class, Mockito.CALLS_REAL_METHODS);
+                MockedStatic<StargateManager> mgr = Mockito.mockStatic(StargateManager.class, Mockito.CALLS_REAL_METHODS))
+            {
+                detection.when(() -> com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.redetectGate(ArgumentMatchers.eq(held),
+                    ArgumentMatchers.any(), ArgumentMatchers.any()))
+                    .thenReturn(new com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.Outcome(signed, null));
+                mgr.when(() -> StargateManager.completeStargate(ArgumentMatchers.any(), ArgumentMatchers.anyString(),
+                    ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenAnswer(call ->
+                    {
+                        completed[0] = StargateManager.getIncompleteStargate(player);
+                        return false;
+                    });
+
+                new Complete().onCommand(player, null, "wormhole", new String[] {"Named"});
+
+                helper.verifyNoInteractions();
+            }
+            assertSame(signed, completed[0], "the gate read again, with its sign, was the one completed");
+        }
+        finally
+        {
+            StargateManager.removeIncompleteStargate(player);
+            com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.clear();
+        }
+    }
+
+    /**
      * A dial sign found by another shape wins over the held one. Horizontal and its sign twin
      * share a frame, and without a sign the plain one is detected first.
      */
@@ -386,6 +443,29 @@ class CompleteCommandTest
         assertNull(Complete.getPendingCompletion(player), "nothing left waiting, and no gate called -cancel");
         verify(player).sendMessage(contains("Gate completion cancelled."));
         verify(player).sendMessage(plainContains("Run /wormhole gate complete -cancel to cancel."));
+    }
+
+    /** A ring choice standing alone is a thing to cancel, and -cancel says it was. */
+    @Test
+    void cancelOfARingChoiceAloneConfirmsItWasCancelled()
+    {
+        final Player player = builder("ringer");
+        final com.wormhole_xtreme.wormhole.model.StargateShape ring = mock(
+            com.wormhole_xtreme.wormhole.model.StargateShape.class);
+        when(ring.getShapeName()).thenReturn("Ring5");
+        try (org.mockito.MockedStatic<com.wormhole_xtreme.wormhole.model.V3ShapeRegistry> rings =
+            org.mockito.Mockito.mockStatic(com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.class))
+        {
+            rings.when(com.wormhole_xtreme.wormhole.model.V3ShapeRegistry::getRings)
+                .thenReturn(java.util.Map.of("Ring5", mock(com.wormhole_xtreme.wormhole.model.RingShape.class)));
+            StargateManager.addPlayerBuilderRing(player, ring, "Plain");
+            assertNotNull(StargateManager.getPlayerBuilderDhd(player), "the choice stands");
+
+            assertTrue(new Complete().onCommand(player, null, "wormhole", new String[] { Complete.CANCEL }));
+        }
+
+        assertNull(StargateManager.getPlayerBuilderDhd(player));
+        verify(player).sendMessage(contains("Gate completion cancelled."));
     }
 
     /** -help gives the usage, and makes nothing; help is a name like any other. */

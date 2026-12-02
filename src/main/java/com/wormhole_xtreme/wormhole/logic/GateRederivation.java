@@ -17,6 +17,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.command.CommandSender;
 
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
@@ -211,8 +212,20 @@ public final class GateRederivation
      * @param reversed
      *            whether the gate's recorded facing had to be turned round
      */
-    public record Layout(GateGrid grid, int along, int up, int across, boolean reversed)
+    public record Layout(GateGrid grid, int along, int up, int across, boolean reversed, int covered, int cells)
     {
+        /** A layout as the version 2 search makes one, which does not say how much it covers. */
+        public Layout(final GateGrid grid, final int along, final int up, final int across, final boolean reversed)
+        {
+            this(grid, along, up, across, reversed, 0, 0);
+        }
+
+        /** @return true if the layout covers every cell the ring asked it to */
+        boolean coveredAll()
+        {
+            return cells > 0 && covered == cells;
+        }
+
         /** @return true if the shape sits somewhere other than where the DHD puts it */
         public boolean moved()
         {
@@ -276,6 +289,11 @@ public final class GateRederivation
     {
         final Block button = gate.getGateDialLeverBlock();
         final BlockFace facing = gate.getGateFacing();
+        if (shape instanceof RingShape ring)
+        {
+            // A ring says nothing about where its DHD stands, so the DHD cannot place it: only the gate's own blocks can.
+            return (facing == null || gate.getGateWorld() == null) ? null : ringLayout(gate, ring, facing);
+        }
         if ((button == null) || (facing == null) || (gate.getGateWorld() == null))
         {
             return null;
@@ -294,6 +312,61 @@ public final class GateRederivation
             }
         }
         return best[0];
+    }
+
+    /**
+     * Lays a version 3 ring on a gate where it covers the most of the gate's own recorded frame and lights, in the
+     * gate's facing or the reverse. The ring's first frame cell is tried on each block the gate recorded, so nothing
+     * is read from the world and no DHD is needed. A layout covering every frame cell ends the search; the gate's own
+     * facing wins a tie.
+     */
+    private static Layout ringLayout(final Stargate gate, final RingShape ring, final BlockFace facing)
+    {
+        final List<Location> blocks = Stream.concat(gate.getGateStructureBlocks().stream(),
+                gate.getGateLightBlocks().stream().filter(Objects::nonNull).flatMap(List::stream))
+            .filter(Objects::nonNull).toList();
+        final Set<Long> own = ownBlocks(gate);
+        final Layout forward = ringLayoutFacing(ring, facing, false, blocks, own);
+        if (forward != null && forward.coveredAll())
+        {
+            return forward;
+        }
+        final Layout reverse = ringLayoutFacing(ring, WorldUtils.getInverseDirection(facing), true, blocks, own);
+        if (reverse == null)
+        {
+            return forward;
+        }
+        return (forward == null || reverse.covered() > forward.covered()) ? reverse : forward;
+    }
+
+    /** The ring laid in one facing, its first frame cell tried on each block the gate recorded; null if it covers none. */
+    private static Layout ringLayoutFacing(final RingShape ring, final BlockFace face, final boolean reversed,
+        final List<Location> blocks, final Set<Long> own)
+    {
+        final BlockFace right = WorldUtils.getPerpendicularRightDirection(face);
+        final List<GateBlueprint.Cell> frame = frameCells(ring, new GateGrid(0, 0, 0, face, right));
+        if (frame.isEmpty())
+        {
+            return null;
+        }
+        final GateBlueprint.Cell first = frame.get(0);
+        Layout best = null;
+        for (final Location at : blocks)
+        {
+            final int dx = at.getBlockX() - first.x();
+            final int dy = at.getBlockY() - first.y();
+            final int dz = at.getBlockZ() - first.z();
+            final int score = covered(frame, own, dx, dy, dz);
+            if (score > (best == null ? 0 : best.covered()))
+            {
+                best = new Layout(new GateGrid(dx, dy, dz, face, right), 0, 0, 0, reversed, score, frame.size());
+                if (score == frame.size())
+                {
+                    return best;
+                }
+            }
+        }
+        return best;
     }
 
     /**

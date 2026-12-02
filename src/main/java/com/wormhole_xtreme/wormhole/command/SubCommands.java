@@ -42,12 +42,16 @@ import com.wormhole_xtreme.wormhole.command.handlers.TimeoutsCommand;
 import com.wormhole_xtreme.wormhole.command.handlers.WooshDepthCommand;
 import com.wormhole_xtreme.wormhole.config.ConfigManager;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint;
+import com.wormhole_xtreme.wormhole.model.BuildChoice;
 import com.wormhole_xtreme.wormhole.model.MaterialGroup;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
+import com.wormhole_xtreme.wormhole.model.RingShape;
+import com.wormhole_xtreme.wormhole.model.ShapeAliases;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
+import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.beam.BeamDestination;
 import com.wormhole_xtreme.wormhole.model.beam.BeamManager;
 import com.wormhole_xtreme.wormhole.model.mirror.MirrorManager;
@@ -584,15 +588,19 @@ public final class SubCommands
         {
             return buildableShapeNames(args[2]);
         }
-        if (args.length != 4)
+        if (args.length < 4 || (args.length > 4 && V3ShapeRegistry.getRings().isEmpty()) || args.length > 6)
         {
             return none();
         }
-        final StargateShape shape =
-            StargateShapeRegistry.getStargateShape(args[2]);
+        final StargateShape shape = StargateShapeRegistry.getStargateShape(args[2]) != null
+            ? StargateShapeRegistry.getStargateShape(args[2]) : ringNamed(args[2]);
         if (shape == null)
         {
             return none();
+        }
+        if (shape instanceof RingShape)
+        {
+            return ringBuildOptions(args, shape);
         }
         return prefixed(args[3], MaterialGroupRegistry.getGroups().stream()
             .map(MaterialGroup::getName)
@@ -1696,14 +1704,60 @@ public final class SubCommands
         return shapeNames(typed, true);
     }
 
+    /** The ring a build word names, or the ring an old paired name stands for; null if neither is loaded. */
+    private static RingShape ringNamed(final String word)
+    {
+        final RingShape own = V3ShapeRegistry.getRings().get(word);
+        if (own != null)
+        {
+            return own;
+        }
+        final ShapeAliases.Alias alias = ShapeAliases.expand(word).alias();
+        return (alias == null) ? null : V3ShapeRegistry.getRings().get(alias.ring());
+    }
+
+    /** After a ring: a group, {@code dhd=<type>} and {@code dhd-distance=}, whichever are not typed yet. */
+    private static List<String> ringBuildOptions(final String[] args, final StargateShape ring)
+    {
+        final List<String> offered = new ArrayList<>(MaterialGroupRegistry.getGroups().stream()
+            .map(MaterialGroup::getName)
+            .filter(ring::acceptsMaterialGroup)
+            .sorted(String.CASE_INSENSITIVE_ORDER).toList());
+        final boolean alias = ShapeAliases.resolve(args[2]).isPresent() && !V3ShapeRegistry.getRings().containsKey(args[2]);
+        final List<String> typed = Arrays.asList(args).subList(3, args.length - 1);
+        if (!alias && typed.stream().noneMatch(w -> w.toLowerCase(Locale.ROOT).startsWith(BuildChoice.DHD_OPTION)))
+        {
+            V3ShapeRegistry.getDhds().keySet().stream().sorted().forEach(type -> offered.add(BuildChoice.DHD_OPTION + type));
+        }
+        if (typed.stream().noneMatch(w -> w.toLowerCase(Locale.ROOT).startsWith(BuildChoice.DISTANCE_OPTION)))
+        {
+            offered.add(BuildChoice.DISTANCE_OPTION);
+        }
+        return prefixed(args[args.length - 1], offered.toArray(new String[0]));
+    }
+
     private static List<String> shapeNames(final String typed, final boolean buildableOnly)
     {
         final String p = typed == null ? "" : typed.toLowerCase(Locale.ROOT);
-        return StargateShapeRegistry.getStargateShapes().keySet().stream()
-            .filter(name -> !buildableOnly || StargateShapeRegistry.isEnabled(name))
+        final Stream<String> rings = buildableOnly
+            ? Stream.concat(V3ShapeRegistry.getRings().keySet().stream(), ShapeAliases.names().stream()
+                .filter(name -> ShapeAliases.expand(name).alias() != null))
+            : Stream.<String>empty();
+        return Stream.concat(StargateShapeRegistry.getStargateShapes().keySet().stream(), rings).distinct()
+            .filter(name -> !buildableOnly || isBuildable(name))
             .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(p))
             .sorted()
             .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /**
+     * Whether a build word is on offer: an old paired name that has become a ring and a DHD type
+     * follows its ring's switch, anything else follows its own. The ring's switch is not asked for a
+     * name that is no alias here, since a v2 shape of the same name is still a shape of its own.
+     */
+    private static boolean isBuildable(final String name)
+    {
+        return StargateShapeRegistry.isEnabled(ShapeAliases.expand(name).alias() != null ? ShapeAliases.ringOf(name) : name);
     }
 
     private static List<String> gateNames(final String typed)

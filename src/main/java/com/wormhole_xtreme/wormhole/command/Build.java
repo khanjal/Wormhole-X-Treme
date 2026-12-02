@@ -26,16 +26,21 @@ import com.wormhole_xtreme.wormhole.GateInteractionHandler;
 import com.wormhole_xtreme.wormhole.command.handlers.RegenerateCommand;
 import com.wormhole_xtreme.wormhole.config.ConfigManager;
 import com.wormhole_xtreme.wormhole.integration.RegionFlags;
+import com.wormhole_xtreme.wormhole.logic.GateBlueprint;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Role;
+import com.wormhole_xtreme.wormhole.model.BuildChoice;
 import com.wormhole_xtreme.wormhole.model.MaterialGroup;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
+import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.preview.BuildGuide;
 import com.wormhole_xtreme.wormhole.model.preview.GatePreviews;
 import com.wormhole_xtreme.wormhole.model.preview.PreviewPermissions;
+import com.wormhole_xtreme.wormhole.permissions.ShapePermissions;
 import com.wormhole_xtreme.wormhole.utils.ChatLine;
 import com.wormhole_xtreme.wormhole.utils.ChatText;
 import com.wormhole_xtreme.wormhole.utils.MaterialUtils;
@@ -139,6 +144,11 @@ public class Build implements CommandExecutor
             actionList(player, ChatText.error(Messages.get(player, "gate.preview.options-moved"))).send(player);
             return;
         }
+        if (!V3ShapeRegistry.getRings().isEmpty())
+        {
+            doBuildWithRings(player, args, mayPreview);
+            return;
+        }
         if (args.length > 2)
         {
             player.sendMessage(ChatText.info(ChatText.usage(player, "/wormhole gate build <shape> [group]")));
@@ -154,7 +164,13 @@ public class Build implements CommandExecutor
             player.sendMessage(ChatText.error(Messages.get(player, "gate.build.shape-off", name(args[0]))));
             return;
         }
-        final StargateShape shape = StargateShapeRegistry.getStargateShape(args[0]);
+        buildLegacy(player, args, StargateShapeRegistry.getStargateShape(args[0]), mayPreview);
+    }
+
+    /** A version 2 shape: its DHD is built in, and {@code args[1]}, if there is one, is the group. */
+    private static void buildLegacy(final Player player, final String[] args, final StargateShape shape,
+        final boolean mayPreview)
+    {
         MaterialGroup group = MaterialGroupRegistry.getDefaultGroup();
         if (args.length == 2)
         {
@@ -177,6 +193,165 @@ public class Build implements CommandExecutor
             return;
         }
         preview(player, shape3d, group);
+    }
+
+    /** What {@code gate build} takes once a version 3 ring is loaded. */
+    private static final String RING_USAGE = "/wormhole gate build <shape> [group] [dhd=<type>] [dhd-distance=<blocks>]";
+
+    /**
+     * What a {@code gate build} line after the shape says: a group, a DHD type and a distance, the last two as
+     * {@code dhd=} and {@code dhd-distance=}, in any order.
+     *
+     * @param group
+     *            the group named, or null
+     * @param dhdType
+     *            the DHD type named, or null
+     * @param distance
+     *            the blocks named, or 0 for none
+     * @param badDistance
+     *            what followed {@code dhd-distance=} when it was no whole number of at least 1, else null
+     * @param tooMany
+     *            whether there was more than one group
+     */
+    private record RingWords(String group, String dhdType, int distance, String badDistance, boolean tooMany) {}
+
+    private static RingWords wordsAfterTheShape(final String[] args)
+    {
+        String group = null;
+        String dhdType = null;
+        int distance = 0;
+        for (int i = 1; i < args.length; i++)
+        {
+            final String lower = args[i].toLowerCase(Locale.ROOT);
+            if (lower.startsWith(BuildChoice.DISTANCE_OPTION))
+            {
+                final String typed = args[i].substring(BuildChoice.DISTANCE_OPTION.length());
+                distance = distanceOf(typed);
+                if (distance < 1)
+                {
+                    return new RingWords(group, dhdType, 0, typed, false);
+                }
+            }
+            else if (lower.startsWith(BuildChoice.DHD_OPTION))
+            {
+                dhdType = args[i].substring(BuildChoice.DHD_OPTION.length());
+            }
+            else if (group != null)
+            {
+                return new RingWords(group, dhdType, distance, null, true);
+            }
+            else
+            {
+                group = args[i];
+            }
+        }
+        return new RingWords(group, dhdType, distance, null, false);
+    }
+
+    /**
+     * {@code gate build} on a server that has version 3 rings: the shape is a version 2 shape, a ring, or an old
+     * paired name, and {@code dhd=} and {@code dhd-distance=} may follow it, in either order, with the group.
+     */
+    private static void doBuildWithRings(final Player player, final String[] args, final boolean mayPreview)
+    {
+        final RingWords words = wordsAfterTheShape(args);
+        if (words.tooMany())
+        {
+            player.sendMessage(ChatText.info(ChatText.usage(player, RING_USAGE)));
+            return;
+        }
+        if (words.badDistance() != null)
+        {
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.build.bad-distance", name(words.badDistance()))));
+            return;
+        }
+        final BuildChoice.Choice choice = BuildChoice.resolve(args[0], words.dhdType(), words.distance());
+        if (choice.unknown())
+        {
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.build.no-shape", name(args[0]))));
+            return;
+        }
+        if (choice.refusal() != null)
+        {
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.build.not-buildable", choice.refusal())));
+            return;
+        }
+        final String shapeName = choice.isRing() ? choice.ring().getShapeName() : args[0];
+        if (!StargateShapeRegistry.isEnabled(shapeName))
+        {
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.build.shape-off", name(shapeName))));
+            return;
+        }
+        if (choice.isRing())
+        {
+            buildRing(player, args[0], choice, words.group(), mayPreview);
+            return;
+        }
+        buildLegacy(player, words.group() == null ? new String[] {args[0]} : new String[] {args[0], words.group()},
+            choice.legacy(), mayPreview);
+    }
+
+    /** The blocks a {@code dhd-distance=} names, or 0 if it is not a whole number of at least 1. */
+    private static int distanceOf(final String text)
+    {
+        try
+        {
+            return Math.max(0, Integer.parseInt(text.trim()));
+        }
+        catch (final NumberFormatException notANumber)
+        {
+            return 0;
+        }
+    }
+
+    /** A version 3 ring with a DHD type, previewed in front of the player and remembered for the next DHD press. */
+    private static void buildRing(final Player player, final String typed, final BuildChoice.Choice choice,
+        final String groupName, final boolean mayPreview)
+    {
+        final RingShape ring = choice.ring();
+        final String ringName = name(ring.getShapeName());
+        if (!ShapePermissions.mayBuildDhd(player, choice.dhd().getName()))
+        {
+            player.sendMessage(ChatText.noPermission(player));
+            return;
+        }
+        MaterialGroup group = MaterialGroupRegistry.getDefaultGroup();
+        if (groupName != null)
+        {
+            group = MaterialGroupRegistry.getGroup(groupName);
+            if ((group == null) || !ring.acceptsMaterialGroup(group.getName()))
+            {
+                player.sendMessage(ChatText.error(Messages.get(player, "gate.preview.no-group", name(typed),
+                    name(groupName), groupsFor(player, ring))));
+                return;
+            }
+        }
+        else if ((group != null) && !ring.acceptsMaterialGroup(group.getName()))
+        {
+            group = null;
+        }
+        final String dhdName = name(choice.dhd().getName());
+        if (!mayPreview)
+        {
+            StargateManager.addPlayerBuilderRing(player, ring, choice.dhd().getName());
+            player.sendMessage(ChatText.info(Messages.get(player, "gate.preview.building-ring", ringName, dhdName)));
+            return;
+        }
+        final int distance = choice.distance() > 0 ? choice.distance() : GateBlueprint.DEFAULT_DHD_DISTANCE;
+        switch (GatePreviews.showRing(player, ring, choice.dhd(), group, distance))
+        {
+            case SHOWN ->
+            {
+                // Only a preview that is standing is a choice to remember: after OVER_LIMIT or NO_DHD there is
+                // nothing in front of the player for the next DHD press to belong to.
+                StargateManager.addPlayerBuilderRing(player, ring, choice.dhd().getName());
+                player.sendMessage(ChatText.info(previewing(player, ring, group, false)));
+                actionList(player, ChatText.info(Messages.get(player, "gate.preview.look-at-it"))).send(player);
+            }
+            case OVER_LIMIT -> overLimit(player);
+            case NO_DHD -> player.sendMessage(ChatText.error(Messages.get(player, "gate.preview.no-room-for-dhd", ringName,
+                dhdName)));
+        }
     }
 
     private static void preview(final Player player, final Stargate3DShape shape, final MaterialGroup group)
@@ -433,6 +608,7 @@ public class Build implements CommandExecutor
             case OVER_QUOTA -> player.sendMessage(ChatText.error(Messages.get(player, "gate.preview.place.over-quota",
                 placed.inTheWay().get(0))));
             case SHAPE_OFF -> player.sendMessage(ChatText.error(Messages.get(player, "gate.preview.place.shape-off")));
+            case DHD_NOT_ALLOWED -> player.sendMessage(ChatText.noPermission(player));
             case IN_THE_WAY -> linkHint(player, ChatLine.of(ChatText.error(Messages.get(player, "gate.preview.place.in-the-way",
                 bad(String.join(separator(player), placed.inTheWay()))))), GUIDE)
                 .text(Messages.get(player, "gate.preview.place.in-the-way-tail")).send(player);
@@ -763,7 +939,9 @@ public class Build implements CommandExecutor
                 return true;
             }
             final String[] arguments = CommandUtilities.commandEscaper(args);
-            if ((arguments.length < 1) || (arguments.length > 3))
+            // With rings loaded the DHD options may follow the shape and the group; the usage is told in doBuild.
+            final int longest = V3ShapeRegistry.getRings().isEmpty() ? 3 : 5;
+            if ((arguments.length < 1) || (arguments.length > longest))
             {
                 return false;
             }

@@ -15,12 +15,16 @@ import com.wormhole_xtreme.wormhole.command.Refresh;
 import com.wormhole_xtreme.wormhole.command.SubCommand;
 import com.wormhole_xtreme.wormhole.logic.GateRederivation;
 import com.wormhole_xtreme.wormhole.logic.GateRefresh;
+import com.wormhole_xtreme.wormhole.model.RingShape;
+import com.wormhole_xtreme.wormhole.model.ShapeAliases;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateDBManager;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
+import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
+import com.wormhole_xtreme.wormhole.permissions.ShapePermissions;
 import com.wormhole_xtreme.wormhole.utils.ChatText;
 import com.wormhole_xtreme.wormhole.utils.Messages;
 
@@ -346,6 +350,13 @@ public class RegenerateCommand implements SubCommand
             sender.sendMessage(ChatText.error(Messages.get(sender, "gate.regen.shape.off", ChatText.name(shape.getShapeName()))));
             return null;
         }
+        // A gate takes a ring with the DHD type it has, so a player the server bars from that type may not do it.
+        if ((shape instanceof RingShape) && (CommandHandlerUtils.issuer(sender) instanceof Player player)
+            && !ShapePermissions.mayBuildDhd(player, s.getDhdType()))
+        {
+            sender.sendMessage(ChatText.noPermission(sender));
+            return null;
+        }
         // After the shape is known to exist, so a mistyped command changes no blocks.
         takeSignOutOfFrame(sender, s);
         final String was = s.getGateShapeName();
@@ -379,7 +390,10 @@ public class RegenerateCommand implements SubCommand
         return fit;
     }
 
-    /** A loaded shape by name, whatever its capitals. */
+    /**
+     * A loaded shape by name, whatever its capitals: a version 2 shape, else a version 3 ring, else the ring an old
+     * paired name ({@code StandardSignDial}) stands for.
+     */
     private static StargateShape namedShape(final String name)
     {
         for (final Map.Entry<String, StargateShape> e
@@ -390,7 +404,15 @@ public class RegenerateCommand implements SubCommand
                 return e.getValue();
             }
         }
-        return null;
+        for (final Map.Entry<String, RingShape> e : V3ShapeRegistry.getRings().entrySet())
+        {
+            if (e.getKey().equalsIgnoreCase(name))
+            {
+                return e.getValue();
+            }
+        }
+        final ShapeAliases.Alias alias = ShapeAliases.expand(name).alias();
+        return (alias == null) ? null : V3ShapeRegistry.getRings().get(alias.ring());
     }
 
     /** Lists the first few missing or wrong blocks, and counts the rest. */

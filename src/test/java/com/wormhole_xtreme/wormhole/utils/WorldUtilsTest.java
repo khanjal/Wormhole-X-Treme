@@ -265,13 +265,12 @@ class WorldUtilsTest {
     void preLoadingADestinationCoversTheNineChunksAroundIt() {
         final World world = mock(World.class);
         when(world.getName()).thenReturn("w");
-        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(false);
 
         WorldUtils.forceLoadDestinationChunks(new Location(world, 0, 64, 0));
 
         for (int cx = -1; cx <= 1; cx++) {
             for (int cz = -1; cz <= 1; cz++) {
-                verify(world).loadChunk(cx, cz);
+                verify(world).getChunkAt(cx, cz);
             }
         }
     }
@@ -288,27 +287,28 @@ class WorldUtilsTest {
     void oneChunkThatWillNotLoadDoesNotStopTheRest() {
         final World world = mock(World.class);
         when(world.getName()).thenReturn("w");
-        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(false);
-        doThrow(new IllegalStateException("chunk is being generated")).when(world).loadChunk(0, 0);
+        when(world.getChunkAt(0, 0)).thenThrow(new IllegalStateException("chunk is being generated"));
 
         assertDoesNotThrow(() -> WorldUtils.forceLoadDestinationChunks(new Location(world, 0, 64, 0)));
 
         // The centre threw; the eight around it were still asked for.
-        verify(world).loadChunk(-1, -1);
-        verify(world).loadChunk(1, 1);
-        verify(world, times(9)).loadChunk(anyInt(), anyInt());
+        verify(world).getChunkAt(-1, -1);
+        verify(world).getChunkAt(1, 1);
+        verify(world, times(9)).getChunkAt(anyInt(), anyInt());
     }
 
     /**
-     * A chunk the server already has is left alone.
+     * A pre-load never leaves a ticket behind.
      *
-     * <p>Pre-loading is meant to fill gaps, not to churn what is already resident.
+     * <p>{@code World.loadChunk} adds a plugin ticket that nothing counts and only {@code unloadChunkRequest} removes
+     * (CraftWorld adds {@code TicketType.PLUGIN} at radius 1). Asked on every walk-through, it left chunks ticking after
+     * everyone had gone; {@code getChunkAt} loads and leaves the server to let go.
      */
     @Test
-    void preLoadingSkipsChunksTheServerAlreadyHas() {
+    void preLoadingNeverTakesATicketThatNothingWouldRelease() {
         final World world = mock(World.class);
         when(world.getName()).thenReturn("w");
-        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(false, true);
 
         WorldUtils.forceLoadDestinationChunks(new Location(world, 0, 64, 0));
 

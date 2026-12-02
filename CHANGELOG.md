@@ -83,6 +83,8 @@ Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the D
 
 ### Internals
 
+- **Every build path can work from a ring and a DHD type.** `/wormhole gate build <shape> [dhd=<type>] [dhd-distance=<blocks>]`, its preview and placing, the console build (`dhd=`, `dhd-distance=`), `regen -shape` and the dial spin, light order and regenerate of a ring gate take a version 3 ring with a DHD type, and each asks for `wormhole.build-dhd.<type>`. A DHD press after `gate build <ring>` looks for that ring only. With no ring loaded nothing changes, and nothing ships in that format yet.
+
 - **A preview can stand a version 3 ring with its DHD.** The blueprint, the build guide and placement work from a ring and a DHD type (the DHD at the ring's own spot or a chosen distance behind it, never in its opening, woosh or exits). Nothing a player can type reaches it yet.
 
 - **Version 3 rings are detected from their DHD.** With a `Version=3` ring in `shapes/gate/` and a DHD type in `shapes/dhd/`, a player who has just asked to complete a gate and then presses a button finds the ring within 12 blocks (at most 16) and binds both; one press reads at most 70,000 blocks, never loads a chunk, and an ordinary button press never searches. Nothing ships in that format yet, and a gate a version 2 shape matches is found as before.

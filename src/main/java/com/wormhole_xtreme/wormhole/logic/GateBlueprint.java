@@ -293,6 +293,30 @@ public final class GateBlueprint
     public static java.util.Optional<RingStand> ringStand(final RingShape ring, final DhdShape dhd, final int feetX,
         final int feetY, final int feetZ, final BlockFace looking, final int dhdDistance)
     {
+        return ringStandAt(ring, dhd, feetX + (CLEARANCE * looking.getModX()), feetY + dhd.getActivation().position()[1],
+            feetZ + (CLEARANCE * looking.getModZ()), WorldUtils.getInverseDirection(looking), dhdDistance);
+    }
+
+    /**
+     * {@link #ringStand} for a DHD holder at a given block, as the console build names one: the holder's
+     * world position and the way its button faces, not where a player stands.
+     *
+     * @param holderX
+     *            the x of the block the DHD's button hangs on (its {@code :A})
+     * @param holderY
+     *            the y of that block
+     * @param holderZ
+     *            the z of that block
+     * @param facing
+     *            the way the button faces, toward whoever presses it; the ring stands behind the DHD
+     * @param dhdDistance
+     *            as for {@link #ringStand}
+     * @return the two grids, or empty as for {@link #ringStand}
+     */
+    public static java.util.Optional<RingStand> ringStandAt(final RingShape ring, final DhdShape dhd, final int holderX,
+        final int holderY, final int holderZ, final BlockFace facing, final int dhdDistance)
+    {
+        final BlockFace looking = WorldUtils.getInverseDirection(facing);
         // Ring layers in front of its first stand between the ring's plane and the DHD, as they do for a version 2
         // shape, so the ring steps back by its depth: no frame block lands on the holder or the button.
         final int distance = Math.max(dhdDistance, lastBuiltLayer(ring.getShapeLayers()));
@@ -300,12 +324,9 @@ public final class GateBlueprint
         {
             return java.util.Optional.empty();
         }
-        final BlockFace facing = WorldUtils.getInverseDirection(looking);
         final BlockFace right = WorldUtils.getPerpendicularRightDirection(facing);
         final DhdShape.Marker a = dhd.getActivation();
-        final int holderY = feetY + a.position()[1];
-        final int holderX = feetX + (CLEARANCE * looking.getModX());
-        final int holderZ = feetZ + (CLEARANCE * looking.getModZ());
+        final int feetY = holderY - a.position()[1];
         final GateGrid dhdGrid = GateGrid.fromMarker(a.layer(), a.position(), holderX, holderY, holderZ, facing);
         final GateGrid ringGrid;
         if (ring.hasDhdSpot())

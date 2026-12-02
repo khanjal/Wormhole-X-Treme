@@ -85,6 +85,20 @@ class GateBlueprintV3Test
     }
 
     @Test
+    void aStandAtANamedHolderIsTheStandWhereAPlayerLookingThatWayWouldHaveIt()
+    {
+        final RingShape ring = new RingShape(RING);
+        final DhdShape dhd = new DhdShape(PLAIN);
+
+        // The player at 0 64 0 looks south, so the holder is one ahead (0 64 1) and its button faces north.
+        assertEquals(GateBlueprint.ringStand(ring, dhd, 0, 64, 0, BlockFace.SOUTH, 6),
+            GateBlueprint.ringStandAt(ring, dhd, 0, 64, 1, BlockFace.NORTH, 6));
+        assertEquals(GateBlueprint.ringStand(ring, dhd, 10, 70, -5, BlockFace.EAST, 3),
+            GateBlueprint.ringStandAt(ring, dhd, 11, 70, -5, BlockFace.WEST, 3));
+        assertEquals(Optional.empty(), GateBlueprint.ringStandAt(ring, dhd, 0, 64, 1, BlockFace.NORTH, 0));
+    }
+
+    @Test
     void aRingWithNoSpotStandsBehindItsDhdCentredOnItsColumnAndNoBlocksOverlap()
     {
         final RingShape ring = new RingShape(RING);

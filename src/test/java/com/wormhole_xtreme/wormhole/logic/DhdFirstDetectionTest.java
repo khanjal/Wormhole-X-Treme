@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
@@ -1188,5 +1190,172 @@ class DhdFirstDetectionTest
         {
             // as above
         }
+    }
+
+    // ---- a gate build session: one ring chosen (piece 5b) -----------------------------------
+
+    /** The same geometry as {@link #RING} under another name, so the two fit one ring of blocks equally well. */
+    private static final String[] RING_TWIN = {
+        "Name=Ring5Twin", "Version=3", "GateShape=", "",
+        "Layer#1=",
+        "[S][S][S][S][S]",
+        "[S][P][P][P][S]",
+        "[S][P][P][P][S]",
+        "[S][P][P][P][S]",
+        "[S][S][S:EP][S][S]", "",
+        "Layer#2=",
+        "[I][I][I][I][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I:W#1][I:W#1][I:W#1][I]",
+        "[I][I][I][I][I]", ""};
+
+    /** A smaller ring than the one that stands. */
+    private static final String[] RING_SMALL = {
+        "Name=Small", "Version=3", "GateShape=", "",
+        "Layer#1=",
+        "[S][S][S]",
+        "[S][P][S]",
+        "[S][S:EP][S]", "",
+        "Layer#2=",
+        "[I][I][I]",
+        "[I][I:W#1][I]",
+        "[I][I][I]", ""};
+
+    /** Loads two rings and the given DHD types, as a server with several shapes has. */
+    private void loadTwoRings(final String[] second, final String[]... dhds) throws Exception
+    {
+        load(RING, dhds);
+        Files.write(new File(tempDir, "gate/Second.shape").toPath(), List.of(second));
+        V3ShapeRegistry.load(new File(tempDir, "gate"), new File(tempDir, "dhd"));
+    }
+
+    @Test
+    void aSessionThatChoseOneRingFindsThatRingWhereTwoFitEqually() throws Exception
+    {
+        loadTwoRings(RING_TWIN, PLAIN);
+        buildRing(0, 64, 100);
+        final java.util.UUID builder = java.util.UUID.randomUUID();
+
+        final DhdFirstDetection.Outcome any = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false);
+        assertEquals("Ring5", any.gate().getGateShapeName(), "an open click takes the first of two rings that fit alike");
+
+        final DhdFirstDetection.Outcome chosen = DhdFirstDetection.detectIn(builder, dhdAt(2, 64, 94), BlockFace.NORTH,
+            V3ShapeRegistry.getRings().get("Ring5Twin"), null);
+
+        assertNotNull(chosen.gate(), chosen.ambiguity());
+        assertEquals("Ring5Twin", chosen.gate().getGateShapeName());
+    }
+
+    @Test
+    void aSessionForARingThatIsNotStandingFindsNothingAndDoesNotHideTheRingThatIs() throws Exception
+    {
+        loadTwoRings(RING_SMALL, PLAIN);
+        buildRing(0, 64, 100);
+        final Block button = dhdAt(2, 64, 94);
+
+        final DhdFirstDetection.Outcome chosen = DhdFirstDetection.detectIn(java.util.UUID.randomUUID(), button, BlockFace.NORTH,
+            V3ShapeRegistry.getRings().get("Small"), null);
+        assertNull(chosen.gate());
+        assertNull(chosen.ambiguity());
+
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(),
+            "the miss for the chosen ring is not remembered as a miss for every ring");
+    }
+
+    @Test
+    void aSessionTriesOnlyTheDhdTypeChosen() throws Exception
+    {
+        load(RING, PLAIN, SIGN);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 64, 94), Material.STONE);
+        placed.put(key(2, 65, 94), Material.STONE);
+        placed.put(key(2, 65, 93), Material.OAK_WALL_SIGN);
+        final Sign state = mock(Sign.class);
+        final SignSide side = mock(SignSide.class);
+        when(side.getLine(anyInt())).thenReturn("");
+        when(state.getSide(Side.FRONT)).thenReturn(side);
+        states.put(key(2, 65, 93), state);
+        final RingShape ring = V3ShapeRegistry.getRings().get("Ring5");
+
+        assertEquals("Plain", DhdFirstDetection.detectIn(java.util.UUID.randomUUID(), blockAt(2, 64, 93), BlockFace.NORTH, ring,
+            "Plain").gate().getDhdType(), "a Plain choice binds Plain even where a sign hangs");
+        assertEquals("SignDhd", DhdFirstDetection.detectIn(java.util.UUID.randomUUID(), blockAt(2, 64, 93), BlockFace.NORTH, ring,
+            "SignDhd").gate().getDhdType());
+    }
+
+    @Test
+    void aSessionNamingADhdTypeThatIsNotLoadedIsToldSo() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detectIn(java.util.UUID.randomUUID(), dhdAt(2, 64, 94),
+            BlockFace.NORTH, V3ShapeRegistry.getRings().get("Ring5"), "Nope");
+
+        assertNull(outcome.gate());
+        assertTrue(outcome.ambiguity().contains("Nope"));
+    }
+
+    @Test
+    void aPlayerPressingTwiceInAMomentIsToldToWait() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final java.util.UUID builder = java.util.UUID.randomUUID();
+        final RingShape ring = V3ShapeRegistry.getRings().get("Ring5");
+
+        assertNotNull(DhdFirstDetection.detectIn(builder, dhdAt(2, 64, 94), BlockFace.NORTH, ring, null).gate());
+        assertSame(DhdFirstDetection.Outcome.WAIT, DhdFirstDetection.detectIn(builder, dhdAt(2, 64, 94), BlockFace.NORTH, ring, null));
+    }
+
+    // ---- laying a ring on a registered gate (regenerate, light order, dial spin) ----------------
+
+    @Test
+    void aRingIsLaidOnItsGateWhereItWasBuiltWithoutTheDhd() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Stargate gate = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate();
+        final RingShape ring = V3ShapeRegistry.getRings().get("Ring5");
+        gate.setGateDialLeverBlock(null);
+
+        final GateRederivation.Layout layout = GateRederivation.layoutFor(gate, ring);
+
+        assertNotNull(layout, "a ring is laid from the gate's own blocks, so a gate with no DHD still has a layout");
+        assertEquals(new GateGrid(0, 64, 100, BlockFace.NORTH, WorldUtils.getPerpendicularRightDirection(BlockFace.NORTH)),
+            layout.grid());
+        assertFalse(layout.moved());
+        assertTrue(GateRederivation.liesOnGate(gate, GateBlueprint.of(ring, layout.grid())));
+    }
+
+    @Test
+    void aRingGateRecordedFacingTheOtherWayIsStillLaidOnItsBlocks() throws Exception
+    {
+        load(RING, PLAIN);
+        buildRing(0, 64, 100);
+        final Stargate gate = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate();
+        final RingShape ring = V3ShapeRegistry.getRings().get("Ring5");
+        gate.setGateFacing(BlockFace.SOUTH);
+
+        final GateRederivation.Layout layout = GateRederivation.layoutFor(gate, ring);
+
+        assertNotNull(layout);
+        assertTrue(GateRederivation.liesOnGate(gate, GateBlueprint.of(ring, layout.grid())));
+    }
+
+    @Test
+    void aRingThatTheGatesBlocksDoNotMakeIsNotReportedAsLaid() throws Exception
+    {
+        loadTwoRings(RING_SMALL, PLAIN);
+        buildRing(0, 64, 100);
+        final Stargate gate = DhdFirstDetection.detect(dhdAt(2, 64, 94), BlockFace.NORTH, false).gate();
+        final RingShape small = V3ShapeRegistry.getRings().get("Small");
+        gate.getGateStructureBlocks().removeIf(l -> l.getBlockY() > 64);
+
+        final GateRederivation.Layout layout = GateRederivation.layoutFor(gate, small);
+
+        assertTrue(layout == null || !GateRederivation.liesOnGate(gate, GateBlueprint.of(small, layout.grid())),
+            "a 3 by 3 ring does not fit the bottom row alone");
     }
 }

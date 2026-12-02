@@ -75,6 +75,15 @@ public class StargateManager
     /** The player_builders. */
     private static final ConcurrentHashMap<Player, StargateShape> playerBuilders = new ConcurrentHashMap<>();
 
+    /** The DHD type a player chose with a ring in {@code gate build}, held with {@link #playerBuilders}. */
+    private static final ConcurrentHashMap<Player, String> playerBuilderDhds = new ConcurrentHashMap<>();
+
+    /** When each ring choice lapses, as {@link #builderClock} reads: the same two minutes a request to complete lasts. */
+    private static final ConcurrentHashMap<Player, Long> playerBuilderUntil = new ConcurrentHashMap<>();
+
+    /** Where the time comes from; a test sets it. */
+    static java.util.function.LongSupplier builderClock = System::currentTimeMillis;
+
     // Registered gates whose portal is currently drawn, kept as a set rather than found by
     // filtering every gate. The portal is a client-side illusion that has to be redrawn
     // whenever a player arrives or reloads a chunk, so this is read on player movement across
@@ -187,6 +196,75 @@ public class StargateManager
     public static void addPlayerBuilderShape(final Player p, final StargateShape shape)
     {
         getPlayerBuilders().put(p, shape);
+        playerBuilderDhds.remove(p);
+        playerBuilderUntil.remove(p);
+    }
+
+    /**
+     * Records that a player is building a version 3 ring with a DHD type: the next DHD button they press is
+     * checked against that ring and that type alone.
+     *
+     * @param p
+     *            who is building
+     * @param ring
+     *            the ring they chose
+     * @param dhdType
+     *            the DHD type they chose
+     */
+    public static void addPlayerBuilderRing(final Player p, final StargateShape ring, final String dhdType)
+    {
+        getPlayerBuilders().put(p, ring);
+        playerBuilderDhds.put(p, dhdType);
+        playerBuilderUntil.put(p, builderClock.getAsLong() + com.wormhole_xtreme.wormhole.logic.DhdIntent.TTL_MS);
+    }
+
+    /** For tests: where the time for ring choices comes from; null restores the real clock. */
+    public static void setBuilderClockForTest(final java.util.function.LongSupplier clock)
+    {
+        builderClock = (clock == null) ? System::currentTimeMillis : clock;
+    }
+
+    /**
+     * Drops a ring choice that has run out: two minutes after it was made, or once its ring is turned off or no longer
+     * loaded. Until then a press on any button would be searched for that ring alone, and a ring that can no longer be
+     * built from would leave the choice standing for good.
+     */
+    private static void lapseStaleChoice(final Player p)
+    {
+        final Long until = playerBuilderUntil.get(p);
+        if (until == null)
+        {
+            return;
+        }
+        final StargateShape ring = getPlayerBuilders().get(p);
+        if ((until < builderClock.getAsLong()) || (ring == null) || !StargateShapeRegistry.isEnabled(ring.getShapeName())
+            || !V3ShapeRegistry.getRings().containsKey(ring.getShapeName()))
+        {
+            finishPlayerBuild(p);
+        }
+    }
+
+    /**
+     * @return the DHD type the player chose with their ring, or null; kept until {@link #finishPlayerBuild}, so a
+     *         press that waited or found nothing is followed by one searching for the same type
+     */
+    public static String getPlayerBuilderDhd(final Player p)
+    {
+        lapseStaleChoice(p);
+        return playerBuilderDhds.get(p);
+    }
+
+    /**
+     * Ends a ring build: the gate was found, the player cancelled or changed world.
+     *
+     * @param p
+     *            who was building
+     */
+    public static void finishPlayerBuild(final Player p)
+    {
+        getPlayerBuilders().remove(p);
+        playerBuilderDhds.remove(p);
+        playerBuilderUntil.remove(p);
     }
 
     /**
@@ -1122,10 +1200,16 @@ public class StargateManager
     /**
      * Gets the player builder shape.
      * 
-     * @return the shape they chose, or null; asking clears it
+     * @return the shape they chose, or null; asking clears it, except for a ring chosen with a DHD type, which stays
+     *         until {@link #finishPlayerBuild}
      */
     public static StargateShape getPlayerBuilderShape(final Player p)
     {
+        lapseStaleChoice(p);
+        if (playerBuilderDhds.containsKey(p))
+        {
+            return getPlayerBuilders().get(p);
+        }
         if (getPlayerBuilders().containsKey(p))
         {
             return getPlayerBuilders().remove(p);
@@ -1358,6 +1442,8 @@ public class StargateManager
         getIncompleteStargates().remove(p);
         getActivatedStargates().remove(p);
         getPlayerBuilders().remove(p);
+        playerBuilderDhds.remove(p);
+        playerBuilderUntil.remove(p);
     }
 
     /**
@@ -1432,6 +1518,9 @@ public class StargateManager
         // and left the sweeps that walk the open gates working on something that no longer
         // exists — humming, redrawing a portal, and now sending entities through it.
         s.setGateActive(false);
+        // A backstop: shutting the gate lets go of its chunk holds, but a shutdown that threw part way, or
+        // never ran for a gate being deleted, must not leave nine tickets and the gate held until a disable.
+        GateChunkHolds.release(s);
         // The same leak one line up, for the iris set. Cleared here rather than by opening the
         // iris, because this path is also how a refresh hands a gate back: the flag has to
         // survive that, and addStargate puts the gate back in the set when it returns.

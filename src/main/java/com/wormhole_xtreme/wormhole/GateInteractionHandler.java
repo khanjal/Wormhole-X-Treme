@@ -25,6 +25,7 @@ import com.wormhole_xtreme.wormhole.logic.DhdFirstDetection;
 import com.wormhole_xtreme.wormhole.logic.StargateHelper;
 import com.wormhole_xtreme.wormhole.model.GateQuota;
 import com.wormhole_xtreme.wormhole.model.GateSpacing;
+import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.StargateDBManager;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
@@ -222,6 +223,13 @@ public final class GateInteractionHandler
             player.sendMessage(ChatText.noPermission(player));
             return;
         }
+        // A DHD type is the server's to restrict, for a ring-and-DHD gate; a version 2 gate has its DHD built in.
+        if (DhdFirstDetection.isVersion3(newGate) && !ShapePermissions.mayBuildDhd(player, newGate.getDhdType()))
+        {
+            withdrawOffer(player, newGate);
+            player.sendMessage(ChatText.noPermission(player));
+            return;
+        }
         if (RegionFlags.refusesBuild(player, newGate))
         {
             withdrawOffer(player, newGate);
@@ -287,6 +295,12 @@ public final class GateInteractionHandler
         final BlockFace facing)
     {
         final StargateShape shape = StargateManager.getPlayerBuilderShape(player);
+        final String chosenDhd = StargateManager.getPlayerBuilderDhd(player);
+        if (shape instanceof RingShape ring)
+        {
+            return StargateShapeRegistry.isEnabled(ring.getShapeName())
+                ? detectChosenRing(player, clickedBlock, facing, ring, chosenDhd) : null;
+        }
         if (shape != null)
         {
             return StargateShapeRegistry.isEnabled(shape.getShapeName())
@@ -294,6 +308,42 @@ public final class GateInteractionHandler
         }
         WormholeXTreme.getThisPlugin().prettyLog(Level.FINEST, "Attempting to find any gate shapes!");
         return StargateHelper.checkNewStargate(clickedBlock, facing);
+    }
+
+    /**
+     * A player who chose a ring with {@code /wormhole gate build} presses a DHD button: only that ring, and the DHD
+     * type they chose, are searched for. The player is told why when nothing was found.
+     */
+    private static Stargate detectChosenRing(final Player player, final Block clickedBlock, final BlockFace facing,
+        final RingShape ring, final String dhdType)
+    {
+        if (!WXPermissions.checkWXPermissions(player, PermissionType.BUILD))
+        {
+            player.sendMessage(ChatText.noPermission(player));
+            return null;
+        }
+        final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detectIn(player.getUniqueId(), clickedBlock, facing, ring,
+            dhdType);
+        if (outcome == DhdFirstDetection.Outcome.WAIT)
+        {
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.design.dhd-wait")));
+            return null;
+        }
+        if (outcome.ambiguity() != null)
+        {
+            player.sendMessage(ChatText.error(outcome.ambiguity()));
+            return null;
+        }
+        if (outcome.gate() == null)
+        {
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.design.ring-not-found",
+                ChatText.name(ring.getShapeName()), ChatText.command("/wormhole gate complete " + Complete.CANCEL))));
+            return null;
+        }
+        // Found: the build is done. Until now the choice is kept, so a press that waited or found nothing is
+        // followed by one that searches for the same ring and DHD type.
+        StargateManager.finishPlayerBuild(player);
+        return outcome.gate();
     }
 
     /** What a version 3 attempt came to, and whether the player was already told why it failed. */

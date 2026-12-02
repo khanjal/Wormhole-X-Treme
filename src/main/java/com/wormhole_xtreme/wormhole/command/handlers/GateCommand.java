@@ -18,7 +18,9 @@ import com.wormhole_xtreme.wormhole.command.SubCommand;
 import com.wormhole_xtreme.wormhole.command.WXList;
 import com.wormhole_xtreme.wormhole.command.WXRemove;
 import com.wormhole_xtreme.wormhole.command.CommandHandlerUtils;
+import com.wormhole_xtreme.wormhole.model.BuildChoice;
 import com.wormhole_xtreme.wormhole.model.LegacyDatabaseImporter;
+import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
 import com.wormhole_xtreme.wormhole.utils.ChatText;
 import com.wormhole_xtreme.wormhole.utils.Messages;
 
@@ -172,7 +174,11 @@ public class GateCommand implements SubCommand
      */
     private static boolean build(final CommandSender sender, final String verb, final String[] rest)
     {
-        if (rest.length < GateConsoleCommands.SHORTEST_COORDINATE_ATTEMPT)
+        // With a ring loaded, four words ending in a DHD option are the player form with a group and an option, not
+        // a try at coordinates. With none loaded they are what they always were.
+        if ((rest.length < GateConsoleCommands.SHORTEST_COORDINATE_ATTEMPT)
+            || ((rest.length == GateConsoleCommands.SHORTEST_COORDINATE_ATTEMPT) && !V3ShapeRegistry.getRings().isEmpty()
+                && BuildChoice.isOption(rest[3])))
         {
             return new Build().onCommand(sender, null, verb, rest);
         }
