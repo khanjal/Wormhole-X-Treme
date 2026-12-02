@@ -26,7 +26,6 @@ import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.config.ConfigManager.ConfigKeys;
 import com.wormhole_xtreme.wormhole.config.ConfigTestSupport;
-import com.wormhole_xtreme.wormhole.utils.WorldUtils;
 import org.bukkit.scheduler.BukkitScheduler;
 
 /**
@@ -216,20 +215,18 @@ class DialRefusalTest
         when(gate.isGateActive()).thenReturn(true);
 
         try (MockedStatic<StargateManager> manager = mockStatic(StargateManager.class);
-             MockedStatic<WorldUtils> world =
-                 mockStatic(WorldUtils.class))
+             MockedStatic<GateChunkHolds> world =
+                 mockStatic(GateChunkHolds.class))
         {
             manager.when(StargateManager::getAllGates).thenReturn(Arrays.asList(gate));
-            world.when(() -> WorldUtils
-                .scheduleChunkLoad(any(Block.class))).thenAnswer(invocation -> null);
+            world.when(() -> GateChunkHolds.hold(any(Stargate.class))).thenAnswer(invocation -> null);
 
             StargateDialManager.dialStargate(gate, target, false);
 
             // Reaching the connection is the assertion. Checking only the return value would
             // prove nothing: without the skip the scan refuses and returns false, and with it
             // the dial goes ahead and still returns false when local activation fails.
-            world.verify(() -> WorldUtils
-                .scheduleChunkLoad(any(Block.class)));
+            world.verify(() -> GateChunkHolds.hold(gate));
         }
     }
 
@@ -255,22 +252,20 @@ class DialRefusalTest
         when(target.isGateLightsActive()).thenReturn(true);
 
         try (MockedStatic<StargateManager> manager = mockStatic(StargateManager.class);
-             MockedStatic<WorldUtils> world =
-                 mockStatic(WorldUtils.class))
+             MockedStatic<GateChunkHolds> world =
+                 mockStatic(GateChunkHolds.class))
         {
             manager.when(StargateManager::getAllGates).thenReturn(Collections.emptyList());
             // Chunk loading is plumbing this test is not about; stub it out so the failure
             // that matters is the local activation, not a missing chunk.
-            world.when(() -> WorldUtils
-                .scheduleChunkLoad(any(Block.class))).thenAnswer(invocation -> null);
+            world.when(() -> GateChunkHolds.hold(any(Stargate.class))).thenAnswer(invocation -> null);
 
             // The dial itself still fails -- the local gate never activates against a bare
             // mock -- but it fails past the rules, not at them. Reaching the chunk load is
             // what proves that: every refusal returns before the connection is attempted.
             StargateDialManager.dialStargate(gate, target, true);
 
-            world.verify(() -> WorldUtils
-                .scheduleChunkLoad(any(Block.class)));
+            world.verify(() -> GateChunkHolds.hold(gate));
             verify(gate, never()).setGateTarget(any());
         }
     }
@@ -283,12 +278,11 @@ class DialRefusalTest
         when(gate.isGateActive()).thenReturn(false);
 
         try (MockedStatic<StargateManager> manager = mockStatic(StargateManager.class);
-             MockedStatic<WorldUtils> world =
-                 mockStatic(WorldUtils.class))
+             MockedStatic<GateChunkHolds> world =
+                 mockStatic(GateChunkHolds.class))
         {
             manager.when(StargateManager::getAllGates).thenReturn(Collections.emptyList());
-            world.when(() -> WorldUtils
-                .scheduleChunkLoad(any(Block.class))).thenAnswer(invocation -> null);
+            world.when(() -> GateChunkHolds.hold(any(Stargate.class))).thenAnswer(invocation -> null);
 
             assertFalse(StargateDialManager.dialStargate(gate, target, false));
 
@@ -315,15 +309,15 @@ class DialRefusalTest
         when(target.getGateWorld()).thenReturn(there);
 
         try (MockedStatic<StargateManager> manager = mockStatic(StargateManager.class);
-             MockedStatic<WorldUtils> world = mockStatic(WorldUtils.class))
+             MockedStatic<GateChunkHolds> world = mockStatic(GateChunkHolds.class))
         {
             manager.when(StargateManager::getAllGates).thenReturn(Collections.emptyList());
-            world.when(() -> WorldUtils.scheduleChunkLoad(any(Block.class))).thenAnswer(invocation -> null);
+            world.when(() -> GateChunkHolds.hold(any(Stargate.class))).thenAnswer(invocation -> null);
             ConfigTestSupport.set(ConfigKeys.SAME_WORLD_ONLY, true);
 
             assertFalse(StargateDialManager.dialStargate(gate, target, true));
 
-            world.verify(() -> WorldUtils.scheduleChunkLoad(any(Block.class)), never());
+            world.verify(() -> GateChunkHolds.hold(gate), never());
         }
         finally
         {
@@ -341,15 +335,15 @@ class DialRefusalTest
         when(target.getGateWorld()).thenReturn(shared);
 
         try (MockedStatic<StargateManager> manager = mockStatic(StargateManager.class);
-             MockedStatic<WorldUtils> world = mockStatic(WorldUtils.class))
+             MockedStatic<GateChunkHolds> world = mockStatic(GateChunkHolds.class))
         {
             manager.when(StargateManager::getAllGates).thenReturn(Collections.emptyList());
-            world.when(() -> WorldUtils.scheduleChunkLoad(any(Block.class))).thenAnswer(invocation -> null);
+            world.when(() -> GateChunkHolds.hold(any(Stargate.class))).thenAnswer(invocation -> null);
             ConfigTestSupport.set(ConfigKeys.SAME_WORLD_ONLY, true);
 
             StargateDialManager.dialStargate(gate, target, true);
 
-            world.verify(() -> WorldUtils.scheduleChunkLoad(any(Block.class)));
+            world.verify(() -> GateChunkHolds.hold(gate));
         }
         finally
         {

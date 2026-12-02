@@ -71,6 +71,18 @@ public final class ChunkTickets
     }
 
     /**
+     * Forgets the holds in a world that is unloading: its tickets go with it, and counts kept for them would be
+     * wrong for a world loaded again under the same id.
+     *
+     * @param world
+     *            the unloading world's id
+     */
+    public static void forgetWorld(final UUID world)
+    {
+        HOLDERS.keySet().removeIf(key -> key.world().equals(world));
+    }
+
+    /**
      * Which chunk this is.
      *
      * @return its key

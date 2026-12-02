@@ -14,7 +14,6 @@ import com.wormhole_xtreme.wormhole.logic.StargateUpdateRunnable;
 import com.wormhole_xtreme.wormhole.logic.StargateUpdateRunnable.ActionToTake;
 import com.wormhole_xtreme.wormhole.utils.ChatText;
 import com.wormhole_xtreme.wormhole.utils.Messages;
-import com.wormhole_xtreme.wormhole.utils.WorldUtils;
 import com.wormhole_xtreme.wormhole.permissions.StargateRestrictions;
 
 /**
@@ -117,7 +116,7 @@ class StargateLifecycle
             startAfterShutdownTimer(gate);
         }
 
-        WorldUtils.scheduleChunkUnload(gate.getGatePlayerTeleportLocation().getBlock());
+        GateChunkHolds.release(gate);
 
         if (wasActive)
         {

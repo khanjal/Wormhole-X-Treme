@@ -525,7 +525,8 @@ class StargateDialManager
      */
     static void dialStargate(final Stargate gate, final boolean atOnce)
     {
-        WorldUtils.scheduleChunkLoad(gate.getGatePlayerTeleportLocation().getBlock());
+        // Held for as long as it is open, and let go in shutdownStargate, which every failed dial ends in.
+        GateChunkHolds.hold(gate);
         if (gate.runtime().getGateShutdownTaskId() > 0)
         {
             WormholeXTreme.getScheduler().cancelTask(gate.runtime().getGateShutdownTaskId());
@@ -744,6 +745,7 @@ class StargateDialManager
         dialStargate(gate, atOnce);
         if (!gate.isGateActive())
         {
+            GateChunkHolds.release(gate);
             WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING,
                 "Dial aborted: local activation failed for gate '" + gate.getGateName() + "'.");
             return false;
@@ -782,17 +784,8 @@ class StargateDialManager
     {
         if (gate.isGateActive() && target.isGateActive())
         {
-            try
-            {
-                // So players and vehicles do not fall through unloaded terrain on arrival.
-                WorldUtils.forceLoadDestinationChunks(target.getGatePlayerTeleportLocation());
-                WormholeXTreme.getThisPlugin().prettyLog(Level.FINE,
-                    "Pre-loaded destination chunks for gate: " + target.getGateName());
-            }
-            catch (final RuntimeException ignore)
-            {
-                // pre-loading is an optimisation, not a requirement
-            }
+            // The chunks round both arrival points are already held, by each end's own dial, so players and vehicles
+            // do not fall through unloaded terrain on arrival and what stands in an opening is not unloaded.
             return true;
         }
         if (gate.isGateActive())

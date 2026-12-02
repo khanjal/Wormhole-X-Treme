@@ -78,6 +78,12 @@ public class StargateManager
     /** The DHD type a player chose with a ring in {@code gate build}, held with {@link #playerBuilders}. */
     private static final ConcurrentHashMap<Player, String> playerBuilderDhds = new ConcurrentHashMap<>();
 
+    /** When each ring choice lapses, as {@link #builderClock} reads: the same two minutes a request to complete lasts. */
+    private static final ConcurrentHashMap<Player, Long> playerBuilderUntil = new ConcurrentHashMap<>();
+
+    /** Where the time comes from; a test sets it. */
+    static java.util.function.LongSupplier builderClock = System::currentTimeMillis;
+
     // Registered gates whose portal is currently drawn, kept as a set rather than found by
     // filtering every gate. The portal is a client-side illusion that has to be redrawn
     // whenever a player arrives or reloads a chunk, so this is read on player movement across
@@ -191,6 +197,7 @@ public class StargateManager
     {
         getPlayerBuilders().put(p, shape);
         playerBuilderDhds.remove(p);
+        playerBuilderUntil.remove(p);
     }
 
     /**
@@ -208,6 +215,33 @@ public class StargateManager
     {
         getPlayerBuilders().put(p, ring);
         playerBuilderDhds.put(p, dhdType);
+        playerBuilderUntil.put(p, builderClock.getAsLong() + com.wormhole_xtreme.wormhole.logic.DhdIntent.TTL_MS);
+    }
+
+    /** For tests: where the time for ring choices comes from; null restores the real clock. */
+    public static void setBuilderClockForTest(final java.util.function.LongSupplier clock)
+    {
+        builderClock = (clock == null) ? System::currentTimeMillis : clock;
+    }
+
+    /**
+     * Drops a ring choice that has run out: two minutes after it was made, or once its ring is turned off or no longer
+     * loaded. Until then a press on any button would be searched for that ring alone, and a ring that can no longer be
+     * built from would leave the choice standing for good.
+     */
+    private static void lapseStaleChoice(final Player p)
+    {
+        final Long until = playerBuilderUntil.get(p);
+        if (until == null)
+        {
+            return;
+        }
+        final StargateShape ring = getPlayerBuilders().get(p);
+        if ((until < builderClock.getAsLong()) || (ring == null) || !StargateShapeRegistry.isEnabled(ring.getShapeName())
+            || !V3ShapeRegistry.getRings().containsKey(ring.getShapeName()))
+        {
+            finishPlayerBuild(p);
+        }
     }
 
     /**
@@ -216,6 +250,7 @@ public class StargateManager
      */
     public static String getPlayerBuilderDhd(final Player p)
     {
+        lapseStaleChoice(p);
         return playerBuilderDhds.get(p);
     }
 
@@ -229,6 +264,7 @@ public class StargateManager
     {
         getPlayerBuilders().remove(p);
         playerBuilderDhds.remove(p);
+        playerBuilderUntil.remove(p);
     }
 
     /**
@@ -1169,6 +1205,7 @@ public class StargateManager
      */
     public static StargateShape getPlayerBuilderShape(final Player p)
     {
+        lapseStaleChoice(p);
         if (playerBuilderDhds.containsKey(p))
         {
             return getPlayerBuilders().get(p);
@@ -1406,6 +1443,7 @@ public class StargateManager
         getActivatedStargates().remove(p);
         getPlayerBuilders().remove(p);
         playerBuilderDhds.remove(p);
+        playerBuilderUntil.remove(p);
     }
 
     /**

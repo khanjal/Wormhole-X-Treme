@@ -39,6 +39,7 @@ import com.wormhole_xtreme.wormhole.logic.DhdFirstDetection;
 import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
+import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
 import com.wormhole_xtreme.wormhole.permissions.WXPermissions;
 
@@ -159,6 +160,7 @@ class RingBuildPressTest
             press();
         }
         verify(player).sendMessage(plainContains("No finished Ring5 gate was found from that DHD"));
+        verify(player).sendMessage(plainContains("/wormhole gate complete -cancel"));
         assertNull(StargateManager.getIncompleteStargate(player));
     }
 
@@ -200,6 +202,54 @@ class RingBuildPressTest
         }
         assertSame(ring, StargateManager.getPlayerBuilderShape(player), "the choice outlives presses that found no gate");
         assertEquals("Sign", StargateManager.getPlayerBuilderDhd(player));
+    }
+
+    @Test
+    void aRingChoiceLapsesAfterTwoMinutesLikeARequestToComplete()
+    {
+        final long[] now = {1_000L};
+        StargateManager.setBuilderClockForTest(() -> now[0]);
+        try
+        {
+            StargateManager.addPlayerBuilderRing(player, ring, "Sign");
+
+            now[0] += com.wormhole_xtreme.wormhole.logic.DhdIntent.TTL_MS - 1;
+            assertEquals("Sign", StargateManager.getPlayerBuilderDhd(player), "still the builder's a moment before");
+
+            now[0] += 2;
+            assertNull(StargateManager.getPlayerBuilderDhd(player));
+            assertNull(StargateManager.getPlayerBuilderShape(player), "and a press is searched for every shape again");
+        }
+        finally
+        {
+            StargateManager.setBuilderClockForTest(null);
+        }
+    }
+
+    @Test
+    void aRingChoiceEndsWhenItsRingIsTurnedOff()
+    {
+        StargateManager.addPlayerBuilderRing(player, ring, "Sign");
+        StargateShapeRegistry.setEnabled(ring.getShapeName(), false);
+        try
+        {
+            assertNull(StargateManager.getPlayerBuilderShape(player));
+            assertNull(StargateManager.getPlayerBuilderDhd(player), "the choice does not stand with nothing to find");
+        }
+        finally
+        {
+            StargateShapeRegistry.setEnabled(ring.getShapeName(), true);
+        }
+    }
+
+    @Test
+    void aRingChoiceEndsWhenItsRingIsNoLongerLoaded()
+    {
+        StargateManager.addPlayerBuilderRing(player, ring, "Sign");
+        V3ShapeRegistry.clear();
+
+        assertNull(StargateManager.getPlayerBuilderShape(player));
+        assertNull(StargateManager.getPlayerBuilderDhd(player));
     }
 
     @Test
