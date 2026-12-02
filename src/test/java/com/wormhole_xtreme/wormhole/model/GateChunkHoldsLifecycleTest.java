@@ -55,6 +55,7 @@ class GateChunkHoldsLifecycleTest
         when(world.getUID()).thenReturn(UUID.randomUUID());
         when(world.getName()).thenReturn("w");
         when(world.getChunkAt(anyInt(), anyInt())).thenAnswer(call -> chunkAt(call.getArgument(0), call.getArgument(1)));
+        when(world.isChunkGenerated(anyInt(), anyInt())).thenReturn(true);
         GateEvents.setDispatcherForTest(event -> { });
         ChunkTickets.clear();
         GateChunkHolds.clear();
@@ -128,6 +129,32 @@ class GateChunkHoldsLifecycleTest
         near.shutdownStargate(true, StargateShutdownEvent.Reason.TIMEOUT);
 
         assertNothingStillHeld(18);
+    }
+
+    @Test
+    void aShutdownThatThrowsPartWayStillLetsGoOfTheChunks()
+    {
+        final Stargate near = quietGate("near", 8);
+        final Stargate far = quietGate("far", 400);
+        assertTrue(StargateDialManager.dialStargate(near, far, true));
+        org.mockito.Mockito.doThrow(new IllegalStateException("block write failed")).when(near).lightStargate(false);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> near.shutdownStargate(true, StargateShutdownEvent.Reason.TIMEOUT));
+
+        assertEquals(0, GateChunkHolds.holders(), "the far end shut first and the near end in a finally");
+    }
+
+    @Test
+    void removingAnOpenGateLetsGoOfItsChunks()
+    {
+        final Stargate near = quietGate("near", 8);
+        final Stargate far = quietGate("far", 400);
+        assertTrue(StargateDialManager.dialStargate(near, far, true));
+
+        StargateManager.removeStargate(near, null, false);
+
+        assertEquals(1, GateChunkHolds.holders(), "the far end's hold is its own; the removed gate's is gone");
     }
 
     @Test

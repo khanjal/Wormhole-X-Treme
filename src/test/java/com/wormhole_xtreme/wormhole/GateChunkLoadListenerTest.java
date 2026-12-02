@@ -54,6 +54,24 @@ class GateChunkLoadListenerTest
         verify(two).resolveGroupIfFrameIn(chunk);
     }
 
+    /** A world unloading drops only the gates' holds in it. */
+    @Test
+    void aWorldUnloadingForgetsTheGateHoldsInThatWorld()
+    {
+        final org.bukkit.World world = mock(org.bukkit.World.class);
+        final java.util.UUID id = java.util.UUID.randomUUID();
+        when(world.getUID()).thenReturn(id);
+        final org.bukkit.event.world.WorldUnloadEvent event = mock(org.bukkit.event.world.WorldUnloadEvent.class);
+        when(event.getWorld()).thenReturn(world);
+        try (MockedStatic<com.wormhole_xtreme.wormhole.model.GateChunkHolds> holds =
+            mockStatic(com.wormhole_xtreme.wormhole.model.GateChunkHolds.class))
+        {
+            listener.onWorldUnload(event);
+
+            holds.verify(() -> com.wormhole_xtreme.wormhole.model.GateChunkHolds.forgetWorld(id));
+        }
+    }
+
     /** A chunk generated just now cannot hold a gate, so no gate is asked; this runs on every chunk load. */
     @Test
     void aNewlyGeneratedChunkIsNotOffered()

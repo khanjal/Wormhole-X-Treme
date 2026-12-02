@@ -43,6 +43,7 @@ class GateChunkHoldsTest
         when(world.getUID()).thenReturn(UUID.randomUUID());
         when(world.getName()).thenReturn("w");
         when(world.getChunkAt(anyInt(), anyInt())).thenAnswer(call -> chunkAt(call.getArgument(0), call.getArgument(1)));
+        when(world.isChunkGenerated(anyInt(), anyInt())).thenReturn(true);
         ChunkTickets.clear();
         GateChunkHolds.clear();
     }
@@ -161,6 +162,53 @@ class GateChunkHoldsTest
 
         assertEquals(0, GateChunkHolds.holders());
         verifyEveryChunk(0, 0, 1, 0);
+    }
+
+    @Test
+    void aWorldUnloadingLeavesWhatAPetHoldsCountedSoAStaleReleaseCannotDropANewHoldersTicket()
+    {
+        final Chunk shared = chunkAt(0, 0);
+        ChunkTickets.hold(shared);
+        GateChunkHolds.hold(gateAt(8, 8));
+
+        GateChunkHolds.forgetWorld(world.getUID());
+        // The world loads again under the same id and something takes the chunk; then the pet lets go.
+        ChunkTickets.hold(shared);
+        ChunkTickets.release(shared);
+
+        verify(shared, never()).removePluginChunkTicket(plugin);
+        ChunkTickets.release(shared);
+        verify(shared).removePluginChunkTicket(plugin);
+    }
+
+    @Test
+    void theEightNeighboursAreHeldOnlyWhereTheyAlreadyExistAndNeverGenerated()
+    {
+        when(world.isChunkGenerated(anyInt(), anyInt())).thenReturn(false);
+        when(world.isChunkGenerated(1, 0)).thenReturn(true);
+        final Stargate gate = gateAt(8, 8);
+
+        GateChunkHolds.hold(gate);
+
+        verify(world).getChunkAt(0, 0);
+        verify(world).getChunkAt(1, 0);
+        verify(world, times(2)).getChunkAt(anyInt(), anyInt());
+        verify(chunkAt(0, 0)).addPluginChunkTicket(plugin);
+        verify(chunkAt(1, 0)).addPluginChunkTicket(plugin);
+        GateChunkHolds.release(gate);
+        verify(chunkAt(1, 0)).removePluginChunkTicket(plugin);
+        assertEquals(0, GateChunkHolds.holders());
+    }
+
+    @Test
+    void aNeighbourAlreadyLoadedIsHeldEvenIfItsGeneratedFlagIsNotSet()
+    {
+        when(world.isChunkGenerated(anyInt(), anyInt())).thenReturn(false);
+        when(world.isChunkLoaded(-1, -1)).thenReturn(true);
+
+        GateChunkHolds.hold(gateAt(8, 8));
+
+        verify(chunkAt(-1, -1)).addPluginChunkTicket(plugin);
     }
 
     @Test

@@ -445,6 +445,29 @@ class CompleteCommandTest
         verify(player).sendMessage(plainContains("Run /wormhole gate complete -cancel to cancel."));
     }
 
+    /** A ring choice standing alone is a thing to cancel, and -cancel says it was. */
+    @Test
+    void cancelOfARingChoiceAloneConfirmsItWasCancelled()
+    {
+        final Player player = builder("ringer");
+        final com.wormhole_xtreme.wormhole.model.StargateShape ring = org.mockito.Mockito.mock(
+            com.wormhole_xtreme.wormhole.model.StargateShape.class);
+        org.mockito.Mockito.when(ring.getShapeName()).thenReturn("Ring5");
+        try (org.mockito.MockedStatic<com.wormhole_xtreme.wormhole.model.V3ShapeRegistry> rings =
+            org.mockito.Mockito.mockStatic(com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.class))
+        {
+            rings.when(com.wormhole_xtreme.wormhole.model.V3ShapeRegistry::getRings)
+                .thenReturn(java.util.Map.of("Ring5", org.mockito.Mockito.mock(com.wormhole_xtreme.wormhole.model.RingShape.class)));
+            StargateManager.addPlayerBuilderRing(player, ring, "Plain");
+            assertNotNull(StargateManager.getPlayerBuilderDhd(player), "the choice stands");
+
+            assertTrue(new Complete().onCommand(player, null, "wormhole", new String[] { Complete.CANCEL }));
+        }
+
+        assertNull(StargateManager.getPlayerBuilderDhd(player));
+        verify(player).sendMessage(contains("Gate completion cancelled."));
+    }
+
     /** -help gives the usage, and makes nothing; help is a name like any other. */
     @Test
     void helpTakesADash()

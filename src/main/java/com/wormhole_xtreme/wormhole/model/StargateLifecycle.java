@@ -89,34 +89,41 @@ class StargateLifecycle
         }
         catch (final RuntimeException ignore) { /* best effort */ }
 
-        GateSounds.closed(gate);
-        GateSounds.stopAmbient(gate);
-        gate.lightStargate(false);
-        gate.toggleDialLeverState(false);
-        gate.toggleRedstoneGateActivatedPower();
-
-        // Called off here, not only through setIrisState below, which a gate whose iris is not
-        // shut by default never reaches: an opening sweep left running went on painting the
-        // wormhole it started with into the idle gate, and its last step filled it in (#434).
-        StargateIrisAnimator.cancel(gate);
-        if (gate.isGateIrisDefaultActive())
+        // Released in a finally: a block write that throws must not leave nine chunk tickets, and the gate
+        // that holds them, held until the plugin is disabled.
+        try
         {
-            setIrisState(gate, gate.isGateIrisDefaultActive());
-        }
-        else if (!gate.isGateIrisActive())
-        {
-            gate.fillGateInterior(Material.AIR);
-        }
-        // Here as well as in drawIris: an iris shut against its default reaches neither branch
-        // above, and its layers would outlive the wormhole they were drawn around.
-        StargateBlockSetup.takeBackLayers(gate);
+            GateSounds.closed(gate);
+            GateSounds.stopAmbient(gate);
+            gate.lightStargate(false);
+            gate.toggleDialLeverState(false);
+            gate.toggleRedstoneGateActivatedPower();
 
-        if (timer)
-        {
-            startAfterShutdownTimer(gate);
-        }
+            // Called off here, not only through setIrisState below, which a gate whose iris is not
+            // shut by default never reaches: an opening sweep left running went on painting the
+            // wormhole it started with into the idle gate, and its last step filled it in (#434).
+            StargateIrisAnimator.cancel(gate);
+            if (gate.isGateIrisDefaultActive())
+            {
+                setIrisState(gate, gate.isGateIrisDefaultActive());
+            }
+            else if (!gate.isGateIrisActive())
+            {
+                gate.fillGateInterior(Material.AIR);
+            }
+            // Here as well as in drawIris: an iris shut against its default reaches neither branch
+            // above, and its layers would outlive the wormhole they were drawn around.
+            StargateBlockSetup.takeBackLayers(gate);
 
-        GateChunkHolds.release(gate);
+            if (timer)
+            {
+                startAfterShutdownTimer(gate);
+            }
+        }
+        finally
+        {
+            GateChunkHolds.release(gate);
+        }
 
         if (wasActive)
         {
