@@ -231,11 +231,8 @@ public final class DhdFirstDetection
             return Outcome.NONE;
         }
         final DhdShape type = V3ShapeRegistry.getDhds().get(existing.getDhdType());
-        final DhdMatch dhd = type != null ? matchDhd(world, holder, facing, type, budget)
-            : bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget);
-        // Where the type would stand even if the blocks it needs are not there: a gate built before 2.0 has its
-        // fittings where its old shape put them, which may be nowhere the type has cells.
-        final DhdMatch layout = dhd != null ? dhd : (type != null ? standing(type, holder, facing) : null);
+        final DhdMatch dhd = matchOwnDhd(world, holder, facing, type, budget);
+        final DhdMatch layout = layoutOf(dhd, type, holder, facing);
         if (layout == null)
         {
             return Outcome.NONE;
@@ -249,18 +246,54 @@ public final class DhdFirstDetection
             if (gate != null && own.containsAll(keysOf(gate.getGateStructureBlocks())))
             {
                 gate.setGateName(existing.getGateName());
-                final Stargate bound = bind(world, dial, facing, layout, gate, ring);
-                if (fittingsMoved(existing, bound))
-                {
-                    // Where the gate's own fittings are is not where this type puts them, so they were never the type's:
-                    // a gate saved by 1.14 from a shape that hung them elsewhere (Horizontal's sit beside the button, not
-                    // under it). Regenerating it must leave them exactly where they are.
-                    return new Outcome(keepFittings(existing, bound), null);
-                }
-                return dhd == null ? Outcome.NONE : new Outcome(bound, null);
+                return bound(existing, bind(world, dial, facing, layout, gate, ring), dhd != null);
             }
         }
         return Outcome.NONE;
+    }
+
+    /** The gate's own DHD type where it stands, else the best of every type. */
+    private static DhdMatch matchOwnDhd(final World world, final Block holder, final BlockFace facing, final DhdShape type,
+        final ReadBudget budget)
+    {
+        if (type == null)
+        {
+            return bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget);
+        }
+        return matchDhd(world, holder, facing, type, budget);
+    }
+
+    /**
+     * Where the type stands, even if the blocks it needs are not there: a gate built before 2.0 has its fittings where its
+     * old shape put them, which may be nowhere the type has cells. Null for a gate with no type to stand.
+     */
+    private static DhdMatch layoutOf(final DhdMatch found, final DhdShape type, final Block holder, final BlockFace facing)
+    {
+        if (found != null)
+        {
+            return found;
+        }
+        return (type == null) ? null : standing(type, holder, facing);
+    }
+
+    /**
+     * What a rematch came to once its ring is found and bound.
+     *
+     * <p>Where the gate's own fittings are is not where the type puts them when it was saved by 1.14 from a shape that hung
+     * them elsewhere (Horizontal's sit beside the button, not under it), so they were never the type's: they stay exactly
+     * where they are. A gate whose fittings agree with its type is rebound to it, and one whose DHD is not standing finds
+     * nothing.
+     *
+     * @param dhdStands
+     *            whether the DHD's blocks were really found
+     */
+    private static Outcome bound(final Stargate existing, final Stargate bound, final boolean dhdStands)
+    {
+        if (fittingsMoved(existing, bound))
+        {
+            return new Outcome(keepFittings(existing, bound), null);
+        }
+        return dhdStands ? new Outcome(bound, null) : Outcome.NONE;
     }
 
     /** A DHD type standing at a holder without asking the world whether its cells are there. */

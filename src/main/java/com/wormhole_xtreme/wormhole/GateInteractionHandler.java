@@ -221,7 +221,7 @@ public final class GateInteractionHandler
             return;
         }
         player.sendMessage(ChatText.info(Messages.get(player, "gate.design.build-first",
-            ChatText.command("/wormhole gate build <ring>"), ChatText.command("/wormhole complete"))));
+            ChatText.command("/wormhole gate build <ring>"), ChatText.command(COMPLETE_COMMAND))));
     }
 
     /**
@@ -444,9 +444,12 @@ public final class GateInteractionHandler
     /** What to type to finish a gate; {@code name} is the sign's own, or {@code <name>} to be filled in. */
     static String completeHint(final Player player, final String name)
     {
-        return ChatText.info(Messages.get(player, "gate.design.complete-hint", ChatText.command("/wormhole complete"),
+        return ChatText.info(Messages.get(player, "gate.design.complete-hint", ChatText.command(COMPLETE_COMMAND),
             ChatText.name(name), "[idc=IDC] [net=NET]"));
     }
+
+    /** What finishes a gate a player has built. */
+    private static final String COMPLETE_COMMAND = "/wormhole complete";
 
     /** What a hint shows where the player picks the gate's name. */
     private static final String NAME_PLACEHOLDER = "<name>";
@@ -1162,7 +1165,7 @@ public final class GateInteractionHandler
             }
             StargateManager.addIncompleteStargate(player, nearbyGate);
             player.sendMessage(ChatText.info(Messages.get(player, "gate.design.nearby",
-                ChatText.command("/wormhole complete"), ChatText.name(NAME_PLACEHOLDER))));
+                ChatText.command(COMPLETE_COMMAND), ChatText.name(NAME_PLACEHOLDER))));
         }
         else
         {

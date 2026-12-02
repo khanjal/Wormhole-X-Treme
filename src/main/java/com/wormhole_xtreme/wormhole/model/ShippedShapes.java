@@ -60,6 +60,9 @@ final class ShippedShapes
     /** The list of every shipped version, as {@code <file> <sha-256>} lines. */
     static final String SHIPPED_LIST = "/shapes/shipped-shapes.txt";
 
+    /** What a shape file's name ends in. */
+    private static final String SHAPE_EXTENSION = ".shape";
+
     /** What a replaced copy is renamed to, beside the new one. */
     static final String BACKUP_SUFFIX = ".old";
 
@@ -215,47 +218,53 @@ final class ShippedShapes
         }
         for (final String name : retired)
         {
-            final File file = new File(directory, name);
-            final File backup = new File(directory, name + BACKUP_SUFFIX);
-            if (!file.isFile())
-            {
-                continue;
-            }
-            if (!standsInFor(directory, name, shipped))
+            retireOne(directory, name, shipped);
+        }
+    }
+
+    /** One retired file: renamed to {@code .old} if untouched and its replacement is loaded, else left as it is. */
+    private static void retireOne(final File directory, final String name, final Set<String> shipped)
+    {
+        final File file = new File(directory, name);
+        final File backup = new File(directory, name + BACKUP_SUFFIX);
+        if (!file.isFile())
+        {
+            return;
+        }
+        if (!standsInFor(directory, name, shipped))
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                + " is no longer shipped, but the ring and DHD type that stand in for it are not both loaded here, so it was"
+                + " left as it is and keeps working.");
+            return;
+        }
+        try
+        {
+            final String onDisk = hash(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+            if (!shipped.contains(name + " " + onDisk))
             {
                 WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                    + " is no longer shipped, but the ring and DHD type that stand in for it are not both loaded here, so it was"
-                    + " left as it is and keeps working.");
-                continue;
+                    + " is no longer shipped, but it has been edited, so it was left as it is and keeps working.");
             }
-            try
+            else if (backup.isFile() && !shipped.contains(name + " "
+                + hash(Files.readString(backup.toPath(), StandardCharsets.UTF_8))))
             {
-                final String onDisk = hash(Files.readString(file.toPath(), StandardCharsets.UTF_8));
-                if (!shipped.contains(name + " " + onDisk))
-                {
-                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                        + " is no longer shipped, but it has been edited, so it was left as it is and keeps working.");
-                }
-                else if (backup.isFile() && !shipped.contains(name + " "
-                    + hash(Files.readString(backup.toPath(), StandardCharsets.UTF_8))))
-                {
-                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                        + " is no longer shipped, but " + name + BACKUP_SUFFIX + " is already there, so it was left. "
-                        + "Move that aside and restart to retire it.");
-                }
-                else
-                {
-                    // An .old that is a version the plugin shipped holds nothing of the user's, so it may be replaced,
-                    // as updateOne replaces one; anything else was skipped above.
-                    Files.move(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                        + " is no longer shipped; it is kept as " + name + BACKUP_SUFFIX + ".");
-                }
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                    + " is no longer shipped, but " + name + BACKUP_SUFFIX + " is already there, so it was left. "
+                    + "Move that aside and restart to retire it.");
             }
-            catch (final IOException e)
+            else
             {
-                WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not retire gate shape " + name, e);
+                // An .old that is a version the plugin shipped holds nothing of the user's, so it may be replaced,
+                // as updateOne replaces one; anything else was skipped above.
+                Files.move(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                    + " is no longer shipped; it is kept as " + name + BACKUP_SUFFIX + ".");
             }
+        }
+        catch (final IOException e)
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not retire gate shape " + name, e);
         }
     }
 
@@ -266,13 +275,13 @@ final class ShippedShapes
      */
     private static boolean standsInFor(final File directory, final String fileName, final Set<String> shipped)
     {
-        final java.util.Optional<ShapeAliases.Alias> alias = ShapeAliases.resolve(fileName.replace(".shape", ""));
+        final java.util.Optional<ShapeAliases.Alias> alias = ShapeAliases.resolve(fileName.replace(SHAPE_EXTENSION, ""));
         if (alias.isEmpty())
         {
             return true;
         }
-        final String ringFile = alias.get().ring() + ".shape";
-        return V3_RING_NAMES.contains(ringFile) && DHD_NAMES.contains(alias.get().dhdType() + ".shape")
+        final String ringFile = alias.get().ring() + SHAPE_EXTENSION;
+        return V3_RING_NAMES.contains(ringFile) && DHD_NAMES.contains(alias.get().dhdType() + SHAPE_EXTENSION)
             && editedLegacyCopies(directory, List.of(ringFile), shipped).isEmpty();
     }
 

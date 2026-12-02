@@ -3,7 +3,7 @@ package com.wormhole_xtreme.wormhole.model;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -93,7 +93,7 @@ class ShippedRingsAreTheFrozenShapesTest
             final StargateShapeLayer is = ring.getShapeLayers().get(i);
             if (was == null)
             {
-                assertTrue(is == null, name + " layer " + i);
+                assertNull(is, name + " layer " + i);
                 continue;
             }
             final String where = name + " layer " + i + ": ";

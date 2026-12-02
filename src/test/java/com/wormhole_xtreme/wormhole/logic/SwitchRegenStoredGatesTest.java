@@ -1,8 +1,8 @@
 package com.wormhole_xtreme.wormhole.logic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -65,7 +65,8 @@ class SwitchRegenStoredGatesTest
         V3ShapeRegistry.clear();
         V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
         placed.clear();
-        world = mock(World.class);
+        // stubOnly: detection reads tens of thousands of blocks, and a recorded call each would fill a test JVM heap.
+        world = mock(World.class, org.mockito.Mockito.withSettings().stubOnly());
         when(world.getName()).thenReturn("test");
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
@@ -219,7 +220,7 @@ class SwitchRegenStoredGatesTest
         final Stargate gate = StargateHelper.checkStargate(button, BlockFace.SOUTH, old);
         assertNotNull(gate, legacyName + " is detected the version 2 way from the blocks placed");
         final Map<String, String> before = fittings(gate);
-        assertTrue(!"none".equals(before.get("iris lever")), legacyName + " has an iris lever");
+        assertNotEquals("none", before.get("iris lever"), legacyName + " has an iris lever");
         // What loading it after the switch makes of it.
         gate.setGateShape(V3ShapeRegistry.getRings().get(ring));
         if (dhdType != null)
