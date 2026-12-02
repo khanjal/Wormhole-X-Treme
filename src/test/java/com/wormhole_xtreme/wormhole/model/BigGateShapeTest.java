@@ -38,7 +38,7 @@ import com.wormhole_xtreme.wormhole.PluginTestSupport;
  */
 class BigGateShapeTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
 
     private static Stargate3DShape load(final String name) throws Exception
     {

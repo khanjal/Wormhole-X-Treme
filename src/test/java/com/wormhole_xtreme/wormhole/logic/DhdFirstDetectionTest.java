@@ -34,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
+import com.wormhole_xtreme.wormhole.model.DhdShape;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
 import com.wormhole_xtreme.wormhole.model.RingShape;
 import com.wormhole_xtreme.wormhole.model.Stargate;
@@ -269,6 +270,83 @@ class DhdFirstDetectionTest
         assertEquals(93, gate.getGateDialSignBlock().getZ());
     }
 
+    private static final String[] STANDARD_RING = withName(RING, "Standard");
+
+    private static final String[] SIGN_TYPE = {"Name=Sign", "Version=3", "Type=DHD", "Layer#1=", "[S:D]", "[S:A]"};
+
+    private static String[] withName(final String[] lines, final String name)
+    {
+        final String[] copy = lines.clone();
+        copy[0] = "Name=" + name;
+        return copy;
+    }
+
+    /** A sign DHD with its sign hung, in front of a ring built at the usual place. */
+    private Block aSignDhdInFrontOfTheStandardRing() throws Exception
+    {
+        load(STANDARD_RING, PLAIN, SIGN_TYPE);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 64, 94), Material.STONE);
+        placed.put(key(2, 65, 94), Material.STONE);
+        placed.put(key(2, 65, 93), Material.OAK_WALL_SIGN);
+        final Sign state = mock(Sign.class);
+        final SignSide side = mock(SignSide.class);
+        when(side.getLine(anyInt())).thenReturn("");
+        when(state.getSide(Side.FRONT)).thenReturn(side);
+        states.put(key(2, 65, 93), state);
+        return blockAt(2, 64, 93);
+    }
+
+    @Test
+    void aHandBuiltSignGateIsNotFoundWhileTheOldSignDialNameIsTurnedOff() throws Exception
+    {
+        final Block button = aSignDhdInFrontOfTheStandardRing();
+        setEnabled("StandardSignDial", false);
+        try
+        {
+            assertNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "Standard with a Sign DHD is StandardSignDial");
+        }
+        finally
+        {
+            setEnabled("StandardSignDial", true);
+        }
+        DhdNegativeCache.clear();
+        assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "and found again once it is on");
+    }
+
+    @Test
+    void aSignGateAlreadyStandingKeepsBeingRematchedWhileItsOldNameIsTurnedOff() throws Exception
+    {
+        final Block button = aSignDhdInFrontOfTheStandardRing();
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(gate);
+        StargateManager.registerStargate(gate);
+        setEnabled("StandardSignDial", false);
+        try
+        {
+            final Stargate again = DhdFirstDetection.redetectGate(gate, button, BlockFace.NORTH).gate();
+
+            assertNotNull(again, "a gate that was built keeps working: only new building is switched off");
+            assertEquals("Sign", again.getDhdType());
+        }
+        finally
+        {
+            setEnabled("StandardSignDial", true);
+        }
+    }
+
+    private static void setEnabled(final String name, final boolean on)
+    {
+        try
+        {
+            StargateShapeRegistry.setEnabled(name, on);
+        }
+        catch (final RuntimeException noShapeFolderInATest)
+        {
+            // the choice could not be saved here; what is held in memory is what the code under test reads
+        }
+    }
+
     @Test
     void aSignDhdWithNoSignIsPlain() throws Exception
     {
@@ -445,7 +523,7 @@ class DhdFirstDetectionTest
     {
         load(RING, PLAIN);
         final Stargate3DShape standard = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/Standard.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/Standard.shape")).toArray(new String[0]));
         StargateShapeRegistry.getStargateShapes().put(standard.getShapeName(), standard);
         try
         {
@@ -821,6 +899,46 @@ class DhdFirstDetectionTest
 
         assertNotNull(again, "the ring's frame is within the recorded blocks, which are more than the frame");
         assertEquals(16, again.getGateStructureBlocks().size());
+    }
+
+    private static final String[] WITH_IRIS = {"Name=WithIris", "Version=3", "Type=DHD", "Layer#1=", "[S:IA]", "[S:A]"};
+
+    /** A gate whose iris lever stands where its old shape put it, not where its DHD type does (a 1.14 Horizontal). */
+    private Stargate aGateWithItsIrisLeverMovedAway() throws Exception
+    {
+        load(RING, WITH_IRIS);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 65, 94), Material.STONE);
+        final Block button = dhdAt(2, 64, 94);
+        placed.put(key(2, 64, 93), Material.STONE_BUTTON);
+        final Stargate gate = DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate();
+        assertNotNull(gate);
+        gate.setGateIrisLeverBlock(blockAt(7, 65, 93));
+        StargateManager.registerStargate(gate);
+        return gate;
+    }
+
+    @Test
+    void fittingsWhereTheOldShapePutThemAreKeptWhileTheGatesButtonIsStillThere() throws Exception
+    {
+        final Stargate gate = aGateWithItsIrisLeverMovedAway();
+
+        final Stargate again = DhdFirstDetection.redetectGate(gate, gate.getGateDialLeverBlock(), BlockFace.NORTH).gate();
+
+        assertNotNull(again);
+        assertEquals(7, again.getGateIrisLeverBlock().getX(), "the iris lever stays where it was");
+    }
+
+    @Test
+    void fittingsAreNotKeptForAGateWhoseButtonAndDhdAreGone() throws Exception
+    {
+        final Stargate gate = aGateWithItsIrisLeverMovedAway();
+        placed.remove(key(2, 64, 93));
+        placed.remove(key(2, 64, 94));
+        placed.remove(key(2, 65, 94));
+
+        assertNull(DhdFirstDetection.redetectGate(gate, gate.getGateDialLeverBlock(), BlockFace.NORTH).gate(),
+            "nothing stands at the stored press, so there is nothing to regenerate from");
     }
 
     @Test
@@ -1357,5 +1475,105 @@ class DhdFirstDetectionTest
 
         assertTrue(layout == null || !GateRederivation.liesOnGate(gate, GateBlueprint.of(small, layout.grid())),
             "a 3 by 3 ring does not fit the bottom row alone");
+    }
+
+    // ---- the shipped rings and DHD types (the switch, piece 4) ---------------------------------
+
+    /**
+     * A world that answers the same way without recording what it was asked: a plain mock records every call, and searching a ring
+     * as big as Massive from each of four sides makes hundreds of thousands, which a test heap cannot hold.
+     */
+    private void useAWorldThatDoesNotRecord()
+    {
+        world = mock(World.class, org.mockito.Mockito.withSettings().stubOnly());
+        when(world.getName()).thenReturn("test");
+        when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+        when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
+        {
+            reads.incrementAndGet();
+            return blockAt(inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class), inv.getArgument(2, Integer.class));
+        });
+    }
+
+    /** Where a shipped ring says its DHD goes, a Plain DHD built there is found by the real detector, whichever way it faces. */
+    @Test
+    void everyShippedRingIsFoundFromItsOwnDhdSpotWithAPlainDhdFacingEveryWay()
+    {
+        useAWorldThatDoesNotRecord();
+        V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
+        final DhdShape plain = V3ShapeRegistry.getDhds().get("Plain");
+        assertEquals(5, V3ShapeRegistry.getRings().size());
+
+        for (final RingShape ring : V3ShapeRegistry.getRings().values())
+        {
+            assertTrue(ring.hasDhdSpot(), ring.getShapeName() + " names where its DHD goes");
+            for (final BlockFace looking : new BlockFace[] {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST})
+            {
+                placed.clear();
+                DhdNegativeCache.clear();
+                DhdRateLimit.clear();
+                final String what = ring.getShapeName() + " looking " + looking;
+                final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, plain, 0, 64, 0, looking,
+                    GateBlueprint.DEFAULT_DHD_DISTANCE).orElseThrow();
+                Block button = null;
+                long frame = 0;
+                for (final GateBlueprint.Cell cell : GateBlueprint.of(ring, at.ring(), plain, at.dhd()))
+                {
+                    if (cell.part() == GateBlueprint.Part.BUTTON)
+                    {
+                        button = blockAt(cell.x(), cell.y(), cell.z());
+                    }
+                    else
+                    {
+                        placed.put(key(cell.x(), cell.y(), cell.z()), cell.dhd() ? Material.STONE : Material.OBSIDIAN);
+                        frame += cell.dhd() ? 0 : 1;
+                    }
+                }
+
+                final DhdFirstDetection.Outcome outcome = DhdFirstDetection.detect(button, at.dhd().facing(), false);
+
+                assertNotNull(outcome.gate(), what + ": " + outcome.ambiguity());
+                assertEquals(ring.getShapeName(), outcome.gate().getGateShapeName(), what);
+                assertEquals("Plain", outcome.gate().getDhdType(), what);
+                assertEquals(frame, outcome.gate().getGateStructureBlocks().size(), what + ": the whole frame");
+            }
+        }
+    }
+
+    /** The same ring, found at the DHD's default spot, lays back on its gate exactly where it was built. */
+    @Test
+    void aShippedRingIsLaidBackOnItsGateWhereItWasBuilt()
+    {
+        useAWorldThatDoesNotRecord();
+        V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
+        final DhdShape plain = V3ShapeRegistry.getDhds().get("Plain");
+
+        for (final RingShape ring : V3ShapeRegistry.getRings().values())
+        {
+            placed.clear();
+            DhdNegativeCache.clear();
+            DhdRateLimit.clear();
+            final GateBlueprint.RingStand at = GateBlueprint.ringStand(ring, plain, 0, 64, 0, BlockFace.SOUTH,
+                GateBlueprint.DEFAULT_DHD_DISTANCE).orElseThrow();
+            Block button = null;
+            for (final GateBlueprint.Cell cell : GateBlueprint.of(ring, at.ring(), plain, at.dhd()))
+            {
+                if (cell.part() == GateBlueprint.Part.BUTTON)
+                {
+                    button = blockAt(cell.x(), cell.y(), cell.z());
+                }
+                else
+                {
+                    placed.put(key(cell.x(), cell.y(), cell.z()), cell.dhd() ? Material.STONE : Material.OBSIDIAN);
+                }
+            }
+            final Stargate gate = DhdFirstDetection.detect(button, at.dhd().facing(), false).gate();
+            assertNotNull(gate, ring.getShapeName());
+
+            final GateRederivation.Layout layout = GateRederivation.layoutFor(gate, ring);
+
+            assertNotNull(layout, ring.getShapeName());
+            assertTrue(GateRederivation.liesOnGate(gate, GateBlueprint.of(ring, layout.grid())), ring.getShapeName());
+        }
     }
 }

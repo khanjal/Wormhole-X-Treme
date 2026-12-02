@@ -47,7 +47,7 @@ class GateSizeSoundTest
 
     private static Stargate3DShape shape(final String name) throws Exception
     {
-        return new Stargate3DShape(Files.readAllLines(Paths.get("src/main/resources/shapes/gate", name + ".shape"))
+        return new Stargate3DShape(Files.readAllLines(Paths.get("src/test/resources/shapes/legacy", name + ".shape"))
             .toArray(new String[0]));
     }
 
@@ -101,7 +101,7 @@ class GateSizeSoundTest
     void aShapeCanSetItsOwnSoundScale() throws Exception
     {
         final List<String> lines = new ArrayList<>(
-            Files.readAllLines(Paths.get("src/main/resources/shapes/gate/Standard.shape")));
+            Files.readAllLines(Paths.get("src/test/resources/shapes/legacy/Standard.shape")));
         lines.add("SOUND_SCALE = 2.5;");
         assertEquals(2.5, new Stargate3DShape(lines.toArray(new String[0])).getShapeSoundScale(), EPSILON);
 

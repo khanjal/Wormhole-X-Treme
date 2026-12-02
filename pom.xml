@@ -91,10 +91,12 @@
 					     differs between runners. @{argLine} is late replacement: JaCoCo publishes its
 					     agent in that property, and writing -Xmx alone would replace it and silently
 					     drop coverage to zero. The whole suite, in the one fork, passes at 1g here and not at 768m,
-					     and 1g ran out on most CI legs of #743 and one of #742.
+					     and 1g ran out on most CI legs of #743 and one of #742. 2g ran out on the MockBukkit leg of #811
+					     (Java 21, with the window tests' heavy mocks and MockBukkit's servers in the same fork), in
+					     whichever test the heap tipped at, so the ceiling is 3g.
 					     -XX:-OmitStackTraceInFastThrow keeps NPE messages: once a site has thrown enough, the JIT throws a
 					     message-less NPE, and PortalVisualRefreshTest reads one, which failed a different CI leg each run. -->
-					<argLine>@{argLine} -Xmx2g -XX:-OmitStackTraceInFastThrow</argLine>
+					<argLine>@{argLine} -Xmx3g -XX:-OmitStackTraceInFastThrow</argLine>
 				</configuration>
 			</plugin>
 

@@ -88,7 +88,7 @@ class GateBuildPreviewCommandTest
         when(plugin.getDataFolder()).thenReturn(tempDir);
         PluginTestSupport.install(plugin);
         standard = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/Standard.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/Standard.shape")).toArray(new String[0]));
         StargateShapeRegistry.getStargateShapes().put("Standard", standard);
         final Map<String, Object> groups = new LinkedHashMap<>();
         groups.put("Standard", Map.of("structure", "OBSIDIAN", "chevron", "REDSTONE_LAMP"));

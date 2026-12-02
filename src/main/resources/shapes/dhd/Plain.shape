@@ -1,0 +1,16 @@
+# A DHD type: the controls that dial a ring. Rings and DHD types are separate files, so any ring
+# can have any DHD, and a DHD is built near a ring, at the distance its builder chooses.
+Name=Plain
+Version=3
+Type=DHD
+
+# One layer. Each row is a row of blocks, top first, and the layer's cells face the builder.
+#    [S] = a block of the DHD's own, built from the gate's frame material.
+#    :A  = the block the button or lever hangs on. Every DHD type has exactly one; the button goes
+#          on the side of it that faces the person pressing it.
+#    :IA = the block an iris lever hangs on. Optional; without it a gate built from this DHD has no iris lever.
+#
+# A Plain DHD dials with /dial: the button lights the gate and waits for a destination.
+Layer#1=
+[S:A]
+[S:IA]

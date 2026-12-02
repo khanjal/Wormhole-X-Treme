@@ -19,9 +19,16 @@ Building, dialling and wiring gates. Why they work the way they do is in the des
 
 ## Building a gate
 
-1. `/wormhole gate build <shape> [group]` — pick a [shape](#shapes), and optionally a
-   [material group](#material-groups).
-2. Lay the frame and put a button or lever on the DHD position, then click it.
+1. `/wormhole gate build <shape> [group] [dhd=<type>] [dhd-distance=<blocks>]` — pick a
+   [shape](#shapes) (a ring), optionally a [material group](#material-groups), and the DHD that dials
+   it: `Plain` (a button or lever) unless `dhd=Sign` asks for a dial sign. The preview stands the ring
+   with its DHD where the ring says it goes; `dhd-distance` moves the DHD that many blocks in front of
+   a ring that does not say. `StandardSignDial` and `HorizontalSignDial` still work as names: they are
+   `Standard` and `Horizontal` with `dhd=Sign`. `Minimal` and `MinimalSignDial` are still the version 2
+   files, with their DHD built in, until `Minimal` becomes a ring.
+2. Lay the ring and build the DHD near it, within 12 blocks, then click its button. The DHD is
+   found first and the ring from it, so a DHD may stand at a distance of your choosing. Do this after
+   `gate build`, or after `/wormhole complete <name>`: a press with neither is not searched for a ring.
 3. `/wormhole gate complete <name> [idc=CODE] [net=NETWORK]` — name it. The plugin places the
    name sign and levers, and saves the gate.
 
@@ -197,11 +204,14 @@ All six are drawn, idle and dialled, in
 the size of `Grand` — and [what a sign dial adds](../GATES.md#what-a-sign-dial-adds) is drawn
 beside them.
 
-**Build `SignDial` shapes if you want a sign, but expect them to go.** Sign-dialling is being
-made a property of the DHD rather than of the ring
-([#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46)), which is what will let `Large`,
-`Grand` and `Massive` have a sign too. Gates already standing are unaffected: they store their
-own blocks rather than re-reading the shape.
+**The `SignDial` names are presets.** Sign-dialling is a property of the DHD rather than of the ring
+([#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46)), so any ring can have a sign:
+`gate build Massive dhd=Sign`. The old names `StandardSignDial` and
+`HorizontalSignDial` are kept through 2.x as `Standard` and `Horizontal` with a `Sign` DHD, and go in
+3.0; `MinimalSignDial` is still its own file while `Minimal` is a version 2 shape. A gate saved under one loads as the ring with a Sign DHD and is saved that way next
+time. Gates already standing are unaffected: they store their own blocks rather than re-reading the
+shape. A server that withheld `wormhole.build.standardsigndial` withholds `wormhole.build-dhd.sign`
+now.
 
 Shipped files are written out on first run, and update themselves at startup when you have not
 edited them, keeping the old copy as `<name>.shape.old`. A deleted one comes back on the next
@@ -639,7 +649,7 @@ the setting does not touch them.
 | Command | What it does |
 |---|---|
 | `gate build <shape> [group]` | Start building; with `wormhole.build.preview`, [show it in front of you](#previews) |
-| `gate build <shape> <name> <world> <x> <y> <z> <facing> [net=] [idc=]` | Build and complete a gate with its DHD button on the block at x y z, facing north, south, east or west. For the console, command blocks and scripts; needs `wormhole.config`, and a player also needs build rights on the network. Built in the default material group when the shape takes it, else in the shape's own materials. The gate has no owner until `gate edit owner` gives it one. Not for shapes that dial by sign. x y z may be `~`, counted from the command block or player running it. |
+| `gate build <shape> <name> <world> <x> <y> <z> <facing> [net=] [idc=] [dhd=] [dhd-distance=]` | Build and complete a gate with its DHD button on the block at x y z, facing north, south, east or west; the ring stands behind it, where the ring says its DHD goes or `dhd-distance` blocks (default 4) behind. For the console, command blocks and scripts; needs `wormhole.config`, and a player also needs build rights on the network. Built in the default material group when the shape takes it, else in the shape's own materials. The gate has no owner until `gate edit owner` gives it one. Not for shapes that dial by sign. x y z may be `~`, counted from the command block or player running it. |
 | `gate preview <action>` | Change the preview you look at: `activate`, `iris`, `material`, `guide`, `share`, `place` and the rest, all [under Previews](#previews) |
 | `gate preview clear [-all]` | Take away the preview you look at, or all of yours |
 | `gate complete <name> [idc=] [net=]` | Name and register what you built (`gate create` also works) |

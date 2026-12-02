@@ -532,7 +532,7 @@ public final class GateConsoleCommands
         {
             return Messages.get(sender, "gate.build.bad-distance", ChatText.name(badDistanceOf(rest)));
         }
-        if (!StargateShapeRegistry.isEnabled(choice.ring().getShapeName()))
+        if (!StargateShapeRegistry.isEnabled(choice.ring().getShapeName(), choice.dhd().getName()))
         {
             return Messages.get(sender, "gate.build.shape-off", ChatText.name(rest[0]));
         }

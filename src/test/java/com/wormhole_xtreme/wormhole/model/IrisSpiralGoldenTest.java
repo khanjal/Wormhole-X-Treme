@@ -18,7 +18,8 @@ import org.bukkit.Location;
 import org.bukkit.block.BlockFace;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
@@ -44,7 +45,6 @@ import com.wormhole_xtreme.wormhole.logic.GateGrid;
  */
 class IrisSpiralGoldenTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
     private static final Path GOLDEN = Paths.get("src/test/resources/iris/spiral-golden.txt");
     private static final List<String> SHAPES = List.of("Standard", "Large", "Massive", "Grand");
 
@@ -61,17 +61,18 @@ class IrisSpiralGoldenTest
         PluginTestSupport.remove();
     }
 
-    @Test
-    void aBuiltGateSpiralsTheSameInItsShapeWhicheverWayItFacesAndAsTheGoldenFileSays() throws IOException
+    @ParameterizedTest
+    @EnumSource(ShapeSource.class)
+    void aBuiltGateSpiralsTheSameInItsShapeWhicheverWayItFacesAndAsTheGoldenFileSays(final ShapeSource source) throws IOException
     {
-        final List<String> south = describe(BlockFace.SOUTH);
+        final List<String> south = describe(source, BlockFace.SOUTH);
         for (final BlockFace facing : new BlockFace[] { BlockFace.NORTH, BlockFace.EAST, BlockFace.WEST })
         {
-            assertEquals(south, describe(facing), "a gate facing " + facing
+            assertEquals(south, describe(source, facing), "a gate facing " + facing
                 + " must wind the same way round its shape as one facing south, or its facing is not used");
         }
 
-        if (Boolean.getBoolean("wormhole.golden.write"))
+        if (Boolean.getBoolean("wormhole.golden.write") && (source == ShapeSource.FROZEN))
         {
             Files.createDirectories(GOLDEN.getParent());
             Files.write(GOLDEN, south, StandardCharsets.UTF_8);
@@ -92,13 +93,14 @@ class IrisSpiralGoldenTest
      * Massive's 8.2 and Grand's 9.9. Counting rings instead of blocks would make Grand's arm
      * thirteen wide, wider than its radius, and the spiral a clock hand.
      */
-    @Test
-    void theArmIsABlockWideOnTheSmallerGatesAndTwoOnMassiveAndGrand() throws IOException
+    @ParameterizedTest
+    @EnumSource(ShapeSource.class)
+    void theArmIsABlockWideOnTheSmallerGatesAndTwoOnMassiveAndGrand(final ShapeSource source) throws IOException
     {
         final Map<String, Double> wide = Map.of("Standard", 1.0, "Large", 1.0, "Massive", 2.0, "Grand", 2.0);
         for (final String name : SHAPES)
         {
-            final List<Location> cells = opening(name, BlockFace.SOUTH, new IdentityHashMap<>());
+            final List<Location> cells = opening(source, name, BlockFace.SOUTH, new IdentityHashMap<>());
             assertEquals(wide.get(name), IrisSweep.closingArm(cells, BlockFace.SOUTH).width(), name + "'s arm");
         }
     }
@@ -109,12 +111,11 @@ class IrisSpiralGoldenTest
      * @param place
      *            filled with each cell's shape position, {0, y, x}
      */
-    private static List<Location> opening(final String name, final BlockFace facing,
+    private static List<Location> opening(final ShapeSource source, final String name, final BlockFace facing,
         final Map<Location, Integer[]> place) throws IOException
     {
-        final Stargate3DShape shape = new Stargate3DShape(
-            Files.readAllLines(SHAPE_DIR.resolve(name + ".shape")).toArray(new String[0]));
-        final GateGrid grid = GateGrid.fromActivationHolder(shape, 100, 64, -200, facing);
+        final Stargate3DShape shape = source.load(name);
+        final GateGrid grid = source.gridAtHolder(shape, 100, 64, -200, facing);
         final List<Location> cells = new ArrayList<>();
         final List<StargateShapeLayer> layers = shape.getShapeLayers();
         for (int layerIdx = 1; layerIdx < layers.size(); layerIdx++)
@@ -136,7 +137,7 @@ class IrisSpiralGoldenTest
     }
 
     /** Every shape's closing spiral, a line per step: "Shape step: x,y x,y ...", cells sorted. */
-    private static List<String> describe(final BlockFace facing) throws IOException
+    private static List<String> describe(final ShapeSource source, final BlockFace facing) throws IOException
     {
         final List<String> out = new ArrayList<>();
         out.add("# Closing spiral steps per shape, seen from the activation switch. x is the shape's column");
@@ -146,7 +147,7 @@ class IrisSpiralGoldenTest
         for (final String name : SHAPES)
         {
             final Map<Location, Integer[]> place = new IdentityHashMap<>();
-            final List<Location> cells = opening(name, facing, place);
+            final List<Location> cells = opening(source, name, facing, place);
             final List<List<Location>> steps =
                 IrisSweep.closingOrder(cells, IrisSweep.Style.SPIRAL, IrisSweepDriver.stepCap(), facing);
             for (int i = 0; i < steps.size(); i++)

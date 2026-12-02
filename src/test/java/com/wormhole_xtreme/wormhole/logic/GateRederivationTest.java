@@ -71,7 +71,7 @@ import com.wormhole_xtreme.wormhole.utils.WorldUtils;
  */
 class GateRederivationTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
 
     private final Map<String, Material> placed = new HashMap<>();
     private final Map<String, Block> blocks = new HashMap<>();

@@ -262,6 +262,7 @@ class WormholeXTremePlayerListener implements Listener
     {
         PortalPresence.forgetFlight(event.getPlayer().getUniqueId());
         com.wormhole_xtreme.wormhole.logic.DhdIntent.clear(event.getPlayer().getUniqueId());
+        com.wormhole_xtreme.wormhole.logic.BuildHint.clear(event.getPlayer().getUniqueId());
         GateWalkThrough.forget(event.getPlayer().getUniqueId());
         recentIrisRedraws.remove(event.getPlayer().getUniqueId());
         // A client that has gone takes its drawings with it, and the next one to log in on

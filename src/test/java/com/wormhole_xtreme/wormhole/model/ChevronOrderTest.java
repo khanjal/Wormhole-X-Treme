@@ -3,14 +3,13 @@ package com.wormhole_xtreme.wormhole.model;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
@@ -41,10 +40,9 @@ class ChevronOrderTest
         PluginTestSupport.remove();
     }
 
-    private static List<Light> lights(final String name) throws Exception
+    private static List<Light> lights(final ShapeSource source, final String name) throws Exception
     {
-        final Stargate3DShape shape = new Stargate3DShape(
-            Files.readAllLines(Paths.get("src/main/resources/shapes/gate", name + ".shape")).toArray(new String[0]));
+        final Stargate3DShape shape = source.load(name);
         final List<Light> lights = new ArrayList<>();
         for (int layerIdx = 1; layerIdx < shape.getShapeLayers().size(); layerIdx++)
         {
@@ -69,9 +67,9 @@ class ChevronOrderTest
         return lights;
     }
 
-    private static void assertShowOrder(final String name, final boolean flat) throws Exception
+    private static void assertShowOrder(final ShapeSource source, final String name, final boolean flat) throws Exception
     {
-        final List<Light> lights = lights(name);
+        final List<Light> lights = lights(source, name);
         final int minCol = lights.stream().mapToInt(Light::col).min().orElseThrow();
         final int maxCol = lights.stream().mapToInt(Light::col).max().orElseThrow();
         final double centre = (minCol + maxCol) / 2.0;
@@ -126,21 +124,29 @@ class ChevronOrderTest
         return lights.stream().filter(l -> l.order() == order).mapToInt(l -> height(l, flat)).max().orElseThrow();
     }
 
-    @Test
-    void standingGatesLightDownTheRightUpTheLeftAndTheTopLast() throws Exception
+    @ParameterizedTest
+    @EnumSource(ShapeSource.class)
+    void standingGatesLightDownTheRightUpTheLeftAndTheTopLast(final ShapeSource source) throws Exception
     {
         for (final String name : new String[] { "Standard", "StandardSignDial", "Large", "Grand", "Massive" })
         {
-            assertShowOrder(name, false);
+            if (source.has(name))
+            {
+                assertShowOrder(source, name, false);
+            }
         }
     }
 
-    @Test
-    void horizontalGatesLightTheirFarEdgeLast() throws Exception
+    @ParameterizedTest
+    @EnumSource(ShapeSource.class)
+    void horizontalGatesLightTheirFarEdgeLast(final ShapeSource source) throws Exception
     {
         for (final String name : new String[] { "Horizontal", "HorizontalSignDial" })
         {
-            assertShowOrder(name, true);
+            if (source.has(name))
+            {
+                assertShowOrder(source, name, true);
+            }
         }
     }
 }

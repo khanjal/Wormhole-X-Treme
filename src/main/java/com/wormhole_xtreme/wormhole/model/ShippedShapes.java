@@ -32,33 +32,36 @@ final class ShippedShapes
     /** The bundled shapes, written out when missing and updated when untouched. */
     private static final String GATE_SHAPE = "Gate shape ";
 
-    static final List<String> NAMES = List.of("Standard.shape", "StandardSignDial.shape", "Minimal.shape",
-        "MinimalSignDial.shape", "Horizontal.shape", "HorizontalSignDial.shape",
-        "Large.shape", "Grand.shape", "Massive.shape");
+    static final List<String> NAMES = List.of("Standard.shape", "Minimal.shape", "MinimalSignDial.shape",
+        "Horizontal.shape", "Large.shape", "Grand.shape", "Massive.shape");
+
+    /** The bundled DHD types, kept in {@code shapes/dhd} (plan #46, piece 4). */
+    static final List<String> DHD_NAMES = List.of("Plain.shape", "Sign.shape");
 
     /**
-     * The bundled DHD types, kept in {@code shapes/dhd}. Empty until the shipped shapes switch to
-     * version 3 (plan #46, piece 4): then {@code Plain.shape} and {@code Sign.shape}.
+     * Bundled files that stop being shipped at the switch ({@code StandardSignDial} and {@code HorizontalSignDial}; {@code Minimal}
+     * and {@code MinimalSignDial} stay version 2 files until the owner decides how a one-cell ring is found). An
+     * untouched copy is renamed {@code .old}; an edited one is left alone. The names live on as presets
+     * ({@link ShapeAliases}).
      */
-    static final List<String> DHD_NAMES = List.of();
+    static final List<String> RETIRED_NAMES = List.of("StandardSignDial.shape", "HorizontalSignDial.shape");
 
     /**
-     * Bundled files that stop being shipped at the switch (the three {@code *SignDial} shapes). An
-     * untouched copy is renamed {@code .old}; an edited one is left alone. Empty until the switch.
+     * Bundled files that become {@code Version=3} rings at the switch (not {@code Minimal}: its one frame cell is a lit one, which
+     * the version 3 rules cannot start a search from). A copy on a server that is still
+     * a version 2 file, and is not what was shipped, keeps running as a legacy shape.
      */
-    static final List<String> RETIRED_NAMES = List.of();
-
-    /**
-     * Bundled files that become {@code Version=3} rings at the switch. A copy on a server that is still
-     * a version 2 file, and is not what was shipped, keeps running as a legacy shape. Empty until the switch.
-     */
-    static final List<String> V3_RING_NAMES = List.of();
+    static final List<String> V3_RING_NAMES = List.of("Standard.shape", "Horizontal.shape", "Large.shape", "Grand.shape",
+        "Massive.shape");
 
     /** What the list's lines call a DHD type's file, so it cannot be mistaken for a gate shape of the same name. */
     static final String DHD_KEY_PREFIX = "dhd/";
 
     /** The list of every shipped version, as {@code <file> <sha-256>} lines. */
     static final String SHIPPED_LIST = "/shapes/shipped-shapes.txt";
+
+    /** What a shape file's name ends in. */
+    private static final String SHAPE_EXTENSION = ".shape";
 
     /** What a replaced copy is renamed to, beside the new one. */
     static final String BACKUP_SUFFIX = ".old";
@@ -134,6 +137,58 @@ final class ShippedShapes
     }
 
     /**
+     * Writes out each bundled DHD type the folder does not have, creating the folder, so a new server and one upgrading
+     * from 1.14 both have them. A file that is there is left for {@link #updateUntouchedDhds} to judge.
+     *
+     * @param directory
+     *            the DHD types folder
+     */
+    static void restoreMissingDhds(final File directory)
+    {
+        restoreMissingDhds(directory, DHD_NAMES);
+    }
+
+    /**
+     * The same, for given names.
+     *
+     * @param directory
+     *            the DHD types folder
+     * @param names
+     *            the bundled DHD files
+     */
+    static void restoreMissingDhds(final File directory, final List<String> names)
+    {
+        if (names.isEmpty())
+        {
+            return;
+        }
+        if (!directory.isDirectory() && !directory.mkdirs())
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not create " + directory.getPath()
+                + "; no DHD types will be written.");
+            return;
+        }
+        for (final String name : names)
+        {
+            final File file = new File(directory, name);
+            final String bundled = bundled("dhd", name);
+            if (file.exists() || bundled == null)
+            {
+                continue;
+            }
+            try
+            {
+                Files.writeString(file.toPath(), bundled, StandardCharsets.UTF_8);
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "Restored default DHD type: " + name);
+            }
+            catch (final IOException e)
+            {
+                WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not write DHD type " + name, e);
+            }
+        }
+    }
+
+    /**
      * Retires the bundled files that are no longer shipped: one the folder holds as some release wrote it
      * is renamed to {@code .old} (never deleted), one that was edited is left exactly as it is.
      *
@@ -161,42 +216,111 @@ final class ShippedShapes
         {
             return;
         }
+        boolean retiredAny = false;
         for (final String name : retired)
         {
-            final File file = new File(directory, name);
-            final File backup = new File(directory, name + BACKUP_SUFFIX);
-            if (!file.isFile())
+            retiredAny |= retireOne(directory, name, shipped) && ShapeAliases.resolve(name.replace(SHAPE_EXTENSION, "")).isPresent();
+        }
+        if (retiredAny)
+        {
+            // Said on the start that retires them and never again: the files are gone from the folder after it.
+            WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "The sign-dial gate shapes are no longer shipped. Building"
+                + " a sign gate is now governed by the permission wormhole.build-dhd.sign (default true), not by"
+                + " wormhole.build.standardsigndial or wormhole.build.horizontalsigndial. A rank that kept players from"
+                + " building sign gates by withholding those two needs wormhole.build-dhd.sign set to false.");
+        }
+    }
+
+    /**
+     * One retired file: renamed to {@code .old} if untouched and its replacement is loaded, else left as it is.
+     *
+     * @return true if it was renamed
+     */
+    private static boolean retireOne(final File directory, final String name, final Set<String> shipped)
+    {
+        final File file = new File(directory, name);
+        final File backup = new File(directory, name + BACKUP_SUFFIX);
+        if (!file.isFile())
+        {
+            return false;
+        }
+        if (!standsInFor(directory, name, shipped))
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                + " is no longer shipped, but the ring and DHD type that stand in for it are not both loaded here, so it was"
+                + " left as it is and keeps working.");
+            return false;
+        }
+        try
+        {
+            final String onDisk = hash(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+            if (!shipped.contains(name + " " + onDisk))
             {
-                continue;
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                    + " is no longer shipped, but it has been edited, so it was left as it is and keeps working.");
             }
-            try
+            else if (backup.isFile() && !shipped.contains(name + " "
+                + hash(Files.readString(backup.toPath(), StandardCharsets.UTF_8))))
             {
-                final String onDisk = hash(Files.readString(file.toPath(), StandardCharsets.UTF_8));
-                if (!shipped.contains(name + " " + onDisk))
-                {
-                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                        + " is no longer shipped, but it has been edited, so it was left as it is and keeps working.");
-                }
-                else if (backup.isFile() && !shipped.contains(name + " "
-                    + hash(Files.readString(backup.toPath(), StandardCharsets.UTF_8))))
-                {
-                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                        + " is no longer shipped, but " + name + BACKUP_SUFFIX + " is already there, so it was left. "
-                        + "Move that aside and restart to retire it.");
-                }
-                else
-                {
-                    // An .old that is a version the plugin shipped holds nothing of the user's, so it may be replaced,
-                    // as updateOne replaces one; anything else was skipped above.
-                    Files.move(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                        + " is no longer shipped; it is kept as " + name + BACKUP_SUFFIX + ".");
-                }
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                    + " is no longer shipped, but " + name + BACKUP_SUFFIX + " is already there, so it was left. "
+                    + "Move that aside and restart to retire it.");
             }
-            catch (final IOException e)
+            else
             {
-                WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not retire gate shape " + name, e);
+                // An .old that is a version the plugin shipped holds nothing of the user's, so it may be replaced,
+                // as updateOne replaces one; anything else was skipped above.
+                Files.move(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                    + " is no longer shipped; it is kept as " + name + BACKUP_SUFFIX + ".");
+                return true;
             }
+        }
+        catch (final IOException e)
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "Could not retire gate shape " + name, e);
+        }
+        return false;
+    }
+
+    /**
+     * Whether the ring and the DHD type an old paired name stands for will both be loaded: only then may the file of that
+     * name go. An edited copy of the ring keeps the ring's name as a version 2 shape (so the new ring is not installed over it),
+     * and with no ring there is nothing for the old name to stand for; the gates and builds that use it need the file.
+     */
+    private static boolean standsInFor(final File directory, final String fileName, final Set<String> shipped)
+    {
+        final java.util.Optional<ShapeAliases.Alias> alias = ShapeAliases.resolve(fileName.replace(SHAPE_EXTENSION, ""));
+        if (alias.isEmpty())
+        {
+            return true;
+        }
+        final String ringFile = alias.get().ring() + SHAPE_EXTENSION;
+        return V3_RING_NAMES.contains(ringFile) && DHD_NAMES.contains(alias.get().dhdType() + SHAPE_EXTENSION)
+            && editedLegacyCopies(directory, List.of(ringFile), shipped).isEmpty() && !isLegacyOnDisk(directory, ringFile);
+    }
+
+    /**
+     * Whether a file is there as a version 2 shape, whoever wrote it. An untouched 1.14 copy counts: when the owner's own
+     * {@code .old} beside it made the update skip it, it stays version 2, and no ring of that name is loaded.
+     * A file that is not there does not, as the missing ring is installed after the retiring.
+     */
+    private static boolean isLegacyOnDisk(final File directory, final String name)
+    {
+        final File file = new File(directory, name);
+        if (!file.isFile())
+        {
+            return false;
+        }
+        try
+        {
+            return ShapeHeader.read(Files.readString(file.toPath(), StandardCharsets.UTF_8).split("\\R", -1)).kind()
+                == ShapeKind.LEGACY;
+        }
+        catch (final IOException | RuntimeException e)
+        {
+            // Unreadable: not shown to be a ring, so the old file stays.
+            return true;
         }
     }
 

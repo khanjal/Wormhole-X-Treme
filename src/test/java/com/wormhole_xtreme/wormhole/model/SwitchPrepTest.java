@@ -171,17 +171,18 @@ class SwitchPrepTest
     }
 
     @Test
-    void aMissingDhdFolderIsNotCreatedAndNothingIsShippedYet()
+    void updatingNeverCreatesAMissingDhdFolderAndTheSwitchShipsItsLists()
     {
         final File folder = new File(dir, "dhd");
 
         ShippedShapes.updateUntouchedDhds(folder, List.of("Fixture.shape"), listOf("dhd/Fixture.shape", OLD_DHD));
         ShippedShapes.updateUntouchedDhds(folder);
 
-        assertFalse(folder.exists());
-        assertTrue(ShippedShapes.DHD_NAMES.isEmpty(), "no DHD type ships before the switch");
-        assertTrue(ShippedShapes.RETIRED_NAMES.isEmpty());
-        assertTrue(ShippedShapes.V3_RING_NAMES.isEmpty());
+        assertFalse(folder.exists(), "updating judges what is there; writing a missing type is restoreMissingDhds' job");
+        assertEquals(ShippedShapes.DHD_NAMES, List.of("Plain.shape", "Sign.shape"));
+        assertEquals(ShippedShapes.RETIRED_NAMES, List.of("StandardSignDial.shape", "HorizontalSignDial.shape"));
+        assertEquals(ShippedShapes.V3_RING_NAMES,
+            List.of("Standard.shape", "Horizontal.shape", "Large.shape", "Grand.shape", "Massive.shape"));
     }
 
     // ---- retiring ---------------------------------------------------------------------------

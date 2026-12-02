@@ -30,7 +30,7 @@ import com.wormhole_xtreme.wormhole.config.ConfigTestSupport;
  */
 class UseCostPrecedenceTest
 {
-    private static final Path STANDARD = Paths.get("src/main/resources/shapes/gate/Standard.shape");
+    private static final Path STANDARD = Paths.get("src/test/resources/shapes/legacy/Standard.shape");
 
     @BeforeEach
     void setUp() throws Exception
