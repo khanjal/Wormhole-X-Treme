@@ -25,8 +25,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.mockito.ArgumentMatchers;
-import org.mockito.Mockito;
 
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
@@ -56,7 +54,6 @@ class SwitchRegenStoredGatesTest
     private static final Path LEGACY = Paths.get("src/test/resources/shapes/legacy");
 
     private final Map<String, Material> placed = new HashMap<>();
-    private final Map<String, Block> blocks = new HashMap<>();
     private World world;
 
     @BeforeEach
@@ -68,7 +65,6 @@ class SwitchRegenStoredGatesTest
         V3ShapeRegistry.clear();
         V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
         placed.clear();
-        blocks.clear();
         world = mock(World.class);
         when(world.getName()).thenReturn("test");
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
@@ -96,29 +92,31 @@ class SwitchRegenStoredGatesTest
         return x + "," + y + "," + z;
     }
 
+    /**
+     * A block that reads its material out of the map. A proxy rather than a mock: detection reads thousands of blocks on the
+     * big rings, and a mock each fills the heap of a test JVM on a small runner.
+     */
     private Block blockAt(final int x, final int y, final int z)
     {
-        final Block cached = blocks.get(key(x, y, z));
-        if (cached != null)
-        {
-            return cached;
-        }
-        final Block b = mock(Block.class);
-        when(b.getX()).thenReturn(x);
-        when(b.getY()).thenReturn(y);
-        when(b.getZ()).thenReturn(z);
-        when(b.getWorld()).thenReturn(world);
-        when(b.getLocation()).thenReturn(new Location(world, x, y, z));
-        when(b.getType()).thenAnswer(inv -> placed.getOrDefault(key(x, y, z), Material.AIR));
-        Mockito.doAnswer(inv -> placed.put(key(x, y, z), inv.getArgument(0, Material.class)))
-            .when(b).setType(ArgumentMatchers.any(Material.class));
-        when(b.getRelative(ArgumentMatchers.any(BlockFace.class))).thenAnswer(inv ->
-        {
-            final BlockFace face = inv.getArgument(0, BlockFace.class);
-            return blockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
-        });
-        blocks.put(key(x, y, z), b);
-        return b;
+        return (Block) java.lang.reflect.Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[] {Block.class},
+            (proxy, method, args) -> switch (method.getName())
+            {
+                case "getX" -> x;
+                case "getY" -> y;
+                case "getZ" -> z;
+                case "getWorld" -> world;
+                case "getLocation" -> new Location(world, x, y, z);
+                case "getType" -> placed.getOrDefault(key(x, y, z), Material.AIR);
+                case "getRelative" ->
+                {
+                    final BlockFace face = (BlockFace) args[0];
+                    yield blockAt(x + face.getModX(), y + face.getModY(), z + face.getModZ());
+                }
+                case "hashCode" -> key(x, y, z).hashCode();
+                case "equals" -> args[0] instanceof Block o && o.getX() == x && o.getY() == y && o.getZ() == z;
+                case "toString" -> "Block{" + key(x, y, z) + "}";
+                default -> null;
+            });
     }
 
     private static Stargate3DShape legacy(final String name) throws Exception
