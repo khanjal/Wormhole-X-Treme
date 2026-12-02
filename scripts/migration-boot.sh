@@ -21,7 +21,7 @@ data="$dir/plugins/WormholeXTreme"
 cp -r "$here/fixtures/legacy-2016" "$data"
 
 # Sign-dial gates look for their signs in the world they were built in, which this flat one is not.
-export BOOT_TEST_ALLOW='Shapes framed in OBSIDIAN disagree|No Vault/LuckPerms provider detected|Unable to get sign for stargate'
+export BOOT_TEST_ALLOW='Shapes framed in OBSIDIAN disagree|No Vault/LuckPerms provider detected|Unable to get sign for stargate|The sign-dial gate shapes are no longer shipped'
 export BOOT_DIR="$dir"
 # Two of the 84 gates are in a world_tutorial the test server does not have.
 imported=82

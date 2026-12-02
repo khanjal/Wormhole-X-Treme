@@ -234,7 +234,7 @@ class SwitchUpgradeTest
     }
 
     @Test
-    void aFolderWithNoSignDialToRetireGetsNoSuchWarning() throws Exception
+    void aFolderWithNoSignDialToRetireGetsNoSuchWarning()
     {
         ShippedShapes.updateUntouched(dir);
         ShippedShapes.retireUntouched(dir);
