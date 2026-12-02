@@ -1743,7 +1743,7 @@ public final class SubCommands
         final Stream<String> rings = buildableOnly
             ? Stream.concat(V3ShapeRegistry.getRings().keySet().stream(), ShapeAliases.names().stream()
                 .filter(name -> ShapeAliases.expand(name).alias() != null))
-            : V3ShapeRegistry.getRings().keySet().stream();
+            : Stream.concat(V3ShapeRegistry.getRings().keySet().stream(), ShapeAliases.names().stream());
         return Stream.concat(StargateShapeRegistry.getStargateShapes().keySet().stream(), rings).distinct()
             .filter(name -> !buildableOnly || isBuildable(name))
             .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(p))
@@ -1758,7 +1758,9 @@ public final class SubCommands
      */
     private static boolean isBuildable(final String name)
     {
-        return StargateShapeRegistry.isEnabled(ShapeAliases.expand(name).alias() != null ? ShapeAliases.ringOf(name) : name);
+        final ShapeAliases.Alias alias = ShapeAliases.expand(name).alias();
+        return (alias == null) ? StargateShapeRegistry.isEnabled(name)
+            : StargateShapeRegistry.isEnabled(alias.ring()) && StargateShapeRegistry.isEnabled(name);
     }
 
     private static List<String> gateNames(final String typed)

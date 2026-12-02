@@ -7,6 +7,7 @@ import org.bukkit.command.CommandSender;
 
 import com.wormhole_xtreme.wormhole.command.SubCommand;
 import com.wormhole_xtreme.wormhole.logic.ShapeFileValidator;
+import com.wormhole_xtreme.wormhole.model.ShapeAliases;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
 import com.wormhole_xtreme.wormhole.command.CommandHandlerUtils;
@@ -92,8 +93,9 @@ public class GateShapesCommand implements SubCommand
             sender.sendMessage(ChatText.info(ChatText.usage(sender, "/wormhole gate shapes " + verb + " <name>")));
             return;
         }
-        final String shape = Stream.concat(StargateShapeRegistry.getStargateShapes().keySet().stream(),
-                V3ShapeRegistry.getRings().keySet().stream())
+        // The old paired names too, through 2.x: a server that turned one off keeps sign gates off for that ring.
+        final String shape = Stream.of(StargateShapeRegistry.getStargateShapes().keySet().stream(),
+                V3ShapeRegistry.getRings().keySet().stream(), ShapeAliases.names().stream()).flatMap(names -> names)
             .filter(loaded -> loaded.equalsIgnoreCase(name)).findFirst().orElse(null);
         if (shape == null)
         {

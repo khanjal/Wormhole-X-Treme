@@ -116,6 +116,21 @@ public final class StargateShapeRegistry
     }
 
     /**
+     * Whether a ring may be built with a DHD type: the ring is on, and so is the old paired name for that pair, if there is
+     * one. A server that turned off {@code StandardSignDial} keeps sign gates off for {@code Standard} however they are asked for.
+     *
+     * @param ring
+     *            a ring's name
+     * @param dhdType
+     *            a DHD type's name
+     * @return true if building it is allowed
+     */
+    public static boolean isEnabled(final String ring, final String dhdType)
+    {
+        return isEnabled(ring) && ShapeAliases.nameFor(ring, dhdType).map(StargateShapeRegistry::isEnabled).orElse(true);
+    }
+
+    /**
      * Turns a shape on or off and saves the choice.
      *
      * @param name

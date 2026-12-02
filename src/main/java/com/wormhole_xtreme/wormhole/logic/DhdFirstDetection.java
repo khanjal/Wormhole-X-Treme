@@ -1312,6 +1312,11 @@ public final class DhdFirstDetection
             return new Outcome(null, "The DHD stands in the plane of the ring " + best.ring().getShapeName()
                 + ", so the ring could face either way; stand the DHD in front of it or behind it.");
         }
+        // A server that turned off an old paired name (StandardSignDial) keeps that ring and DHD type off however it is built.
+        if (!StargateShapeRegistry.isEnabled(best.ring().getShapeName(), dhd.shape().getName()))
+        {
+            return Outcome.NONE;
+        }
         return new Outcome(bind(world, clicked, dhdFacingOf(dhd), dhd, best.gate(), best.ring()), null);
     }
 

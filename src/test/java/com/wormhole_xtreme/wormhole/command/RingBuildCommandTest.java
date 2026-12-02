@@ -373,6 +373,54 @@ class RingBuildCommandTest
     }
 
     @Test
+    void aTurnedOffOldPairedNameKeepsSignGatesOffForItsRingHoweverTheyAreAskedFor() throws Exception
+    {
+        loadRings();
+        assertTrue(new File(tempDir, "shapes" + File.separator + "gate").mkdirs());
+        StargateShapeRegistry.setEnabled("StandardSignDial", false);
+        try (MockedStatic<GatePreviews> previews = mockStatic(GatePreviews.class))
+        {
+            previews.when(() -> GatePreviews.showRing(any(), any(), any(), any(), anyInt())).thenReturn(GatePreviews.Shown.SHOWN);
+
+            run("gate", "build", "StandardSignDial");
+            run("gate", "build", "Standard", "dhd=Sign");
+            previews.verifyNoInteractions();
+
+            run("gate", "build", "Standard");
+            previews.verify(() -> GatePreviews.showRing(eq(player), any(RingShape.class), any(DhdShape.class), any(), anyInt()));
+            assertTrue(!complete("gate", "build", "StandardS").contains("StandardSignDial"), "and it is not offered");
+        }
+        finally
+        {
+            StargateShapeRegistry.setEnabled("StandardSignDial", true);
+        }
+        verify(player, times(2)).sendMessage(saying("StandardSignDial is turned off on this server."));
+    }
+
+    @Test
+    void anOldPairedNameCanBeTurnedOffAndOnThroughGateShapes() throws Exception
+    {
+        loadRings();
+        assertTrue(new File(tempDir, "shapes" + File.separator + "gate").mkdirs());
+        when(player.hasPermission("wormhole.config")).thenReturn(true);
+        try
+        {
+            run("gate", "shapes", "disable", "standardsigndial");
+            assertTrue(!StargateShapeRegistry.isEnabled("StandardSignDial"), "the old name is a switch of its own");
+            assertTrue(!StargateShapeRegistry.isEnabled("Standard", "Sign"));
+            assertTrue(StargateShapeRegistry.isEnabled("Standard", "Plain"));
+            assertTrue(!complete("gate", "build", "StandardS").contains("StandardSignDial"));
+
+            run("gate", "shapes", "enable", "StandardSignDial");
+            assertTrue(StargateShapeRegistry.isEnabled("Standard", "Sign"));
+        }
+        finally
+        {
+            StargateShapeRegistry.setEnabled("StandardSignDial", true);
+        }
+    }
+
+    @Test
     void aBuilderWithoutThePreviewNodeIsToldToPressTheButtonAndTheChoiceIsRemembered() throws Exception
     {
         loadRings();

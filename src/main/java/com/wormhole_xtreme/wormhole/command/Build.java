@@ -29,6 +29,7 @@ import com.wormhole_xtreme.wormhole.integration.RegionFlags;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint;
 import com.wormhole_xtreme.wormhole.logic.GateBlueprint.Role;
 import com.wormhole_xtreme.wormhole.model.BuildChoice;
+import com.wormhole_xtreme.wormhole.model.ShapeAliases;
 import com.wormhole_xtreme.wormhole.model.MaterialGroup;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
 import com.wormhole_xtreme.wormhole.model.RingShape;
@@ -277,9 +278,10 @@ public class Build implements CommandExecutor
             return;
         }
         final String shapeName = choice.isRing() ? choice.ring().getShapeName() : args[0];
-        if (!StargateShapeRegistry.isEnabled(shapeName))
+        final String off = switchedOff(choice, shapeName);
+        if (off != null)
         {
-            player.sendMessage(ChatText.error(Messages.get(player, "gate.build.shape-off", name(shapeName))));
+            player.sendMessage(ChatText.error(Messages.get(player, "gate.build.shape-off", name(off))));
             return;
         }
         if (choice.isRing())
@@ -289,6 +291,24 @@ public class Build implements CommandExecutor
         }
         buildLegacy(player, words.group() == null ? new String[] {args[0]} : new String[] {args[0], words.group()},
             choice.legacy(), mayPreview);
+    }
+
+    /**
+     * What a server turned off that this build needs: the ring, or the old paired name of the ring with its DHD type.
+     *
+     * @return the name to say is off, or null if the build may go ahead
+     */
+    private static String switchedOff(final BuildChoice.Choice choice, final String shapeName)
+    {
+        if (!StargateShapeRegistry.isEnabled(shapeName))
+        {
+            return shapeName;
+        }
+        if (!choice.isRing() || StargateShapeRegistry.isEnabled(shapeName, choice.dhd().getName()))
+        {
+            return null;
+        }
+        return ShapeAliases.nameFor(shapeName, choice.dhd().getName()).orElse(shapeName);
     }
 
     /** The blocks a {@code dhd-distance=} names, or 0 if it is not a whole number of at least 1. */
