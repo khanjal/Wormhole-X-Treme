@@ -351,6 +351,21 @@ class RingBuildCommandTest
             run("gate", "build", "Ring5", "dhd-distance=99");
         }
         verify(player).sendMessage(saying("Ring5 cannot be previewed with a Plain DHD here"));
+        assertNull(StargateManager.getPlayerBuilderDhd(player), "no preview stands, so no choice is remembered");
+    }
+
+    @Test
+    void aPreviewOverTheLimitRemembersNoRingChoice() throws Exception
+    {
+        loadRings();
+        try (MockedStatic<GatePreviews> previews = mockStatic(GatePreviews.class))
+        {
+            previews.when(() -> GatePreviews.showRing(any(), any(), any(), any(), anyInt()))
+                .thenReturn(GatePreviews.Shown.OVER_LIMIT);
+
+            run("gate", "build", "Ring5");
+        }
+        assertNull(StargateManager.getPlayerBuilderDhd(player));
     }
 
     @Test

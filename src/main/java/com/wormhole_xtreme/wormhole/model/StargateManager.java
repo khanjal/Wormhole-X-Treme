@@ -1527,6 +1527,9 @@ public class StargateManager
         // and left the sweeps that walk the open gates working on something that no longer
         // exists — humming, redrawing a portal, and now sending entities through it.
         s.setGateActive(false);
+        // A backstop: shutting the gate lets go of its chunk holds, but a shutdown that threw part way, or
+        // never ran for a gate being deleted, must not leave nine tickets and the gate held until a disable.
+        GateChunkHolds.release(s);
         // The same leak one line up, for the iris set. Cleared here rather than by opening the
         // iris, because this path is also how a refresh hands a gate back: the flag has to
         // survive that, and addStargate puts the gate back in the set when it returns.

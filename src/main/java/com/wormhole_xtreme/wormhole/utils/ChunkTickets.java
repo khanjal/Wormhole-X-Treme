@@ -71,15 +71,27 @@ public final class ChunkTickets
     }
 
     /**
-     * Forgets the holds in a world that is unloading: its tickets go with it, and counts kept for them would be
-     * wrong for a world loaded again under the same id.
+     * Forgets one hold on a chunk whose world is unloading: the ticket goes with the world, so none is removed,
+     * and the other holders of the chunk (a pet, a ring) keep their counts, so that a world loaded again under the
+     * same id does not see a stale release of theirs drop a ticket a new holder has just taken.
      *
-     * @param world
-     *            the unloading world's id
+     * @param chunk
+     *            a chunk {@link #hold} was given
      */
-    public static void forgetWorld(final UUID world)
+    public static void forgetHold(final Chunk chunk)
     {
-        HOLDERS.keySet().removeIf(key -> key.world().equals(world));
+        final Key key = keyOf(chunk);
+        final Integer holders = HOLDERS.get(key);
+        if (holders == null)
+        {
+            return;
+        }
+        if (holders.intValue() > 1)
+        {
+            HOLDERS.put(key, Integer.valueOf(holders.intValue() - 1));
+            return;
+        }
+        HOLDERS.remove(key);
     }
 
     /**

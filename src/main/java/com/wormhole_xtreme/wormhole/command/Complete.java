@@ -100,7 +100,8 @@ public class Complete implements CommandExecutor, TabCompleter
         if (CANCEL.equalsIgnoreCase(name))
         {
             final boolean waiting = (getPendingCompletion(player) != null)
-                || (StargateManager.getIncompleteStargateName(player) != null);
+                || (StargateManager.getIncompleteStargateName(player) != null)
+                || (StargateManager.getPlayerBuilderDhd(player) != null);
             removePendingCompletion(player);
             StargateManager.removeIncompleteStargate(player);
             StargateManager.finishPlayerBuild(player);

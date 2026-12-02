@@ -351,9 +351,9 @@ public class Build implements CommandExecutor
             group = null;
         }
         final String dhdName = name(choice.dhd().getName());
-        StargateManager.addPlayerBuilderRing(player, ring, choice.dhd().getName());
         if (!mayPreview)
         {
+            StargateManager.addPlayerBuilderRing(player, ring, choice.dhd().getName());
             player.sendMessage(ChatText.info(Messages.get(player, "gate.preview.building-ring", ringName, dhdName)));
             return;
         }
@@ -362,6 +362,9 @@ public class Build implements CommandExecutor
         {
             case SHOWN ->
             {
+                // Only a preview that is standing is a choice to remember: after OVER_LIMIT or NO_DHD there is
+                // nothing in front of the player for the next DHD press to belong to.
+                StargateManager.addPlayerBuilderRing(player, ring, choice.dhd().getName());
                 player.sendMessage(ChatText.info(previewing(player, ring, group, false)));
                 actionList(player, ChatText.info(Messages.get(player, "gate.preview.look-at-it"))).send(player);
             }
