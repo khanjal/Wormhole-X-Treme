@@ -31,7 +31,7 @@ import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
-import com.wormhole_xtreme.wormhole.model.StargateManager;
+import com.wormhole_xtreme.wormhole.model.StargateShape;
 import com.wormhole_xtreme.wormhole.model.StargateShapeLayer;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
@@ -54,6 +54,7 @@ class SwitchRegenStoredGatesTest
     private static final Path LEGACY = Paths.get("src/test/resources/shapes/legacy");
 
     private final Map<String, Material> placed = new HashMap<>();
+    private final Map<String, StargateShape> versionTwoShapes = new HashMap<>();
     private World world;
 
     @BeforeEach
@@ -61,6 +62,8 @@ class SwitchRegenStoredGatesTest
     {
         PluginTestSupport.install(mock(WormholeXTreme.class));
         MaterialGroupRegistry.load(null);
+        versionTwoShapes.clear();
+        versionTwoShapes.putAll(StargateShapeRegistry.getStargateShapes());
         StargateShapeRegistry.getStargateShapes().clear();
         V3ShapeRegistry.clear();
         V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
@@ -78,13 +81,7 @@ class SwitchRegenStoredGatesTest
     {
         V3ShapeRegistry.clear();
         StargateShapeRegistry.getStargateShapes().clear();
-        for (final Stargate s : new java.util.ArrayList<>(StargateManager.getAllGates()))
-        {
-            if (s != null)
-            {
-                StargateManager.removeStargate(s);
-            }
-        }
+        StargateShapeRegistry.getStargateShapes().putAll(versionTwoShapes);
         PluginTestSupport.remove();
     }
 
