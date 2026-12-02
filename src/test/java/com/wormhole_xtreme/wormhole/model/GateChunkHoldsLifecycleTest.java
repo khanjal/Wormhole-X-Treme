@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
@@ -137,7 +138,7 @@ class GateChunkHoldsLifecycleTest
         final Stargate near = quietGate("near", 8);
         final Stargate far = quietGate("far", 400);
         assertTrue(StargateDialManager.dialStargate(near, far, true));
-        org.mockito.Mockito.doThrow(new IllegalStateException("block write failed")).when(near).lightStargate(false);
+        doThrow(new IllegalStateException("block write failed")).when(near).lightStargate(false);
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
             () -> near.shutdownStargate(true, StargateShutdownEvent.Reason.TIMEOUT));
