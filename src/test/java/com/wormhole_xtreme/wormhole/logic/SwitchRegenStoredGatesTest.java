@@ -286,7 +286,7 @@ class SwitchRegenStoredGatesTest
     }
 
     /** The gate written to a gate file and read back, as a restart does it. */
-    private Stargate savedAndLoaded(final Stargate gate, final String name) throws Exception
+    private Stargate savedAndLoaded(final Stargate gate, final String name)
     {
         gate.setGateName(name);
         // The test world has no sign blocks to read, so detection did not mark the gate as a sign gate; a real one is.
