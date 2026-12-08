@@ -4,6 +4,12 @@ Every revision of a bundled gate shape that main has ever held, under any path, 
 way ShippedShapes.hash does: SHA-256 of the text with every line ended by a single LF.
 Run it from the repository root after changing a bundled shape; ShippedShapesTest fails until
 the list holds the shape as it ships now.
+
+Three kinds of file are listed. The shipped gate shapes (ShippedShapes.NAMES) and the retired
+ones (RETIRED_NAMES, which are no longer shipped but whose every version stays listed, so an
+untouched copy on an upgrading server is told from an edited one) are keyed by file name.
+The shipped DHD types (DHD_NAMES, in shapes/dhd) are keyed dhd/<file>, so a DHD type is never
+taken for a gate shape of the same name.
 """
 import hashlib
 import pathlib
@@ -30,8 +36,34 @@ def normalised_hash(data):
     return hashlib.sha256("".join(line + "\n" for line in lines).encode("utf-8")).hexdigest()
 
 
+def names_in(source, constant):
+    """The file names a constant of ShippedShapes lists, in order; empty for one set to a reference."""
+    body = source.split(f"{constant} = ", 1)[1].split(";", 1)[0]
+    return re.findall(r'"(\w+\.shape)"', body)
+
+
+def dhd_history():
+    """Every version of a DHD type main has held: (file name, hash), oldest first."""
+    log = git("log", "origin/main", "--reverse", "--format=%H", "--name-only", "--", "src/main/resources/shapes/dhd/*.shape").decode()
+    out = []
+    commit = None
+    for line in log.splitlines():
+        if re.fullmatch(r"[0-9a-f]{40}", line):
+            commit = line
+        elif line.endswith(".shape"):
+            try:
+                out.append((line.rsplit("/", 1)[-1], normalised_hash(git("show", f"{commit}:{line}"))))
+            except subprocess.CalledProcessError:
+                continue
+    return out
+
+
 def main():
-    names = re.findall(r'"(\w+\.shape)"', SOURCE.read_text(encoding="utf-8").split("NAMES", 1)[1].split(";", 1)[0])
+    source = SOURCE.read_text(encoding="utf-8")
+    shipped = names_in(source, "NAMES")
+    retired = names_in(source, "RETIRED_NAMES")
+    dhds = names_in(source, "DHD_NAMES")
+    names = shipped + retired
     # Blobs of every non-test .shape path main has touched, oldest first. origin/main, not a
     # local main that may be behind it, so a version shipped in between is not missed.
     git("fetch", "--quiet", "origin")
@@ -51,10 +83,20 @@ def main():
                 continue  # deleted in this commit
             seen.setdefault(name, {})[normalised_hash(data)] = None
     # The working tree's copy too, so a shape changed on this branch is listed before it merges.
-    for name in names:
+    for name in shipped:
         data = pathlib.Path("src/main/resources/shapes/gate", name).read_bytes()
         seen.setdefault(name, {})[normalised_hash(data)] = None
-    body = "".join(f"{name} {digest}\n" for name in names for digest in seen.get(name, {}))
+    # A DHD type has no history in a gate shape folder; every version it has had is in shapes/dhd.
+    history = dhd_history()
+    for name in dhds:
+        key = "dhd/" + name
+        for file_name, digest in history:
+            if file_name == name:
+                seen.setdefault(key, {})[digest] = None
+        data = pathlib.Path("src/main/resources/shapes/dhd", name).read_bytes()
+        seen.setdefault(key, {})[normalised_hash(data)] = None
+    keys = names + ["dhd/" + n for n in dhds]
+    body = "".join(f"{key} {digest}\n" for key in keys for digest in seen.get(key, {}))
     LIST.write_bytes((HEADER + body).encode("utf-8"))
     print(f"{LIST}: {body.count(chr(10))} versions of {len(names)} shapes")
 

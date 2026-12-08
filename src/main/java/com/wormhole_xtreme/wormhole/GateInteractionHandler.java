@@ -185,6 +185,7 @@ public final class GateInteractionHandler
             return false;
         }
 
+        final boolean building = StargateManager.hasBuildIntent(player);
         final Stargate newGate = detectGateDesign(player, clickedBlock, facing);
         if (newGate == null)
         {
@@ -193,12 +194,38 @@ public final class GateInteractionHandler
             // rather than brute-forced.
             if (!findGateFromNearbyDial(clickedBlock, player))
             {
+                // Only when no nearby gate has just been announced: "build first" and "/wormhole gate complete"
+                // are different answers to the same press.
+                if (!building)
+                {
+                    hintToBuildFirst(player, clickedBlock, facing);
+                }
                 WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, player.getName() + " has pressed a button or lever but did not find any properly created gates.");
             }
             return false;
         }
         offerNewGate(player, clickedBlock, newGate);
         return true;
+    }
+
+    /**
+     * A press that could have been on a ring's DHD, with nothing being built, finds nothing and used to say nothing. Tells the
+     * player, once a minute, how to start: only where rings are loaded, to someone who may build, and for a block a DHD type
+     * fits with frame material close by, so a button on a wall far from any gate is never remarked on.
+     */
+    private static void hintToBuildFirst(final Player player, final Block clickedBlock, final BlockFace facing)
+    {
+        // Cheapest first: a player who may not build, or was told a moment ago, never pays for the block reads.
+        if (V3ShapeRegistry.getRings().isEmpty()
+            || !WXPermissions.checkWXPermissions(player, PermissionType.BUILD)
+            || !com.wormhole_xtreme.wormhole.logic.BuildHint.due(player.getUniqueId())
+            || !com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.mightBeDhd(clickedBlock, facing)
+            || !com.wormhole_xtreme.wormhole.logic.BuildHint.tryAcquire(player.getUniqueId()))
+        {
+            return;
+        }
+        player.sendMessage(ChatText.info(Messages.get(player, "gate.design.build-first",
+            ChatText.command("/wormhole gate build <ring>"), ChatText.command(COMPLETE_COMMAND))));
     }
 
     /**
@@ -421,9 +448,12 @@ public final class GateInteractionHandler
     /** What to type to finish a gate; {@code name} is the sign's own, or {@code <name>} to be filled in. */
     static String completeHint(final Player player, final String name)
     {
-        return ChatText.info(Messages.get(player, "gate.design.complete-hint", ChatText.command("/wormhole complete"),
+        return ChatText.info(Messages.get(player, "gate.design.complete-hint", ChatText.command(COMPLETE_COMMAND),
             ChatText.name(name), "[idc=IDC] [net=NET]"));
     }
+
+    /** What finishes a gate a player has built. */
+    private static final String COMPLETE_COMMAND = "/wormhole complete";
 
     /** What a hint shows where the player picks the gate's name. */
     private static final String NAME_PLACEHOLDER = "<name>";
@@ -1139,7 +1169,7 @@ public final class GateInteractionHandler
             }
             StargateManager.addIncompleteStargate(player, nearbyGate);
             player.sendMessage(ChatText.info(Messages.get(player, "gate.design.nearby",
-                ChatText.command("/wormhole complete"), ChatText.name(NAME_PLACEHOLDER))));
+                ChatText.command(COMPLETE_COMMAND), ChatText.name(NAME_PLACEHOLDER))));
         }
         else
         {

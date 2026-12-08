@@ -1,0 +1,20 @@
+# A DHD type: the controls that dial a ring, with a dial sign. Any ring can have it.
+Name=Sign
+Version=3
+Type=DHD
+
+# One layer, rows top first.
+#    [S] = a block of the DHD's own, built from the gate's frame material.
+#    :A  = the block the button hangs on. Every DHD type has exactly one.
+#    :D  = the block the dial sign hangs from. A gate whose sign is hung here dials the destination the
+#          sign shows when its button is pressed; with no sign hung, the DHD works as a Plain one.
+#    :IA = the block an iris lever hangs on. Optional.
+#   [RD] = redstone dial input: a charge next to this block dials the gate. Needs :D.
+#   [RA] = redstone output: it carries a charge while the gate is active.
+#
+# [RD] stands above the button's block, [RA] to the left of the iris lever's block, as they do on a
+# gate built from the old StandardSignDial shape.
+Layer#1=
+[I][RD][I]
+[I][S:A][S:D]
+[RA][S:IA][S]

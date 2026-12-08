@@ -96,7 +96,7 @@ class PreviewIrisSweepRedrawTest
         ConfigTestSupport.clear();
         ConfigTestSupport.set(ConfigKeys.GATE_DIAL_SPIN, false);
         standard = new Stargate3DShape(Files.readAllLines(
-            Paths.get("src/main/resources/shapes/gate/Standard.shape")).toArray(new String[0]));
+            Paths.get("src/test/resources/shapes/legacy/Standard.shape")).toArray(new String[0]));
         world = mock(World.class);
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->

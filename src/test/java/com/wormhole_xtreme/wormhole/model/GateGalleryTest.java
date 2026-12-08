@@ -148,7 +148,7 @@ class GateGalleryTest
     private static Map<String, String> shipped() throws IOException
     {
         final Map<String, String> shapes = new TreeMap<>();
-        try (Stream<Path> files = Files.list(Paths.get("src/main/resources/shapes/gate")))
+        try (Stream<Path> files = Files.list(Paths.get("src/test/resources/shapes/legacy")))
         {
             for (final Path shape : files.toList())
             {

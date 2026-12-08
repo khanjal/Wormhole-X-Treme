@@ -44,10 +44,16 @@ public final class GateRefresh
             // An open gate's partner holds this object; swapping it mid-wormhole would strand that link.
             return null;
         }
-        // A version 3 gate is re-read by its own ring and DHD; a version 2 gate never falls through to them.
-        final Stargate fresh = DhdFirstDetection.isVersion3(existing)
-            ? DhdFirstDetection.redetectGate(existing, button, facing).gate()
-            : redetect(button, facing);
+        // A version 3 gate is re-read by its own ring and DHD; a version 2 gate is re-read by the version 2 shapes only.
+        final boolean ring = DhdFirstDetection.isVersion3(existing);
+        Stargate fresh = ring ? DhdFirstDetection.redetectGate(existing, button, facing).gate() : redetect(button, facing);
+        if (ring && (fresh == null))
+        {
+            // As in 1.14: a gate the legacy importer recorded as Standard (now a ring) may really be another shape.
+            // Left as it is: RegenerateCommand guards its call with missing == 0 (RegenerateCommand.java:458), and the
+            // click path (:201) does not, so a damaged Standard ring may be re-recorded as Minimal, as in 1.14.
+            fresh = redetect(button, facing);
+        }
         if (fresh == null)
         {
             return null;

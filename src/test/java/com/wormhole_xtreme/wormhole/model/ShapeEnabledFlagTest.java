@@ -54,6 +54,7 @@ class ShapeEnabledFlagTest
         StargateShapeRegistry.readDisabled(new File(tempDir, "none"));
         StargateShapeRegistry.getStargateShapes().clear();
         StargateShapeRegistry.getStargateShapes().putAll(savedShapes);
+        V3ShapeRegistry.clear();
         PluginTestSupport.remove();
     }
 
@@ -98,7 +99,7 @@ class ShapeEnabledFlagTest
         StargateShapeRegistry.reloadAllShapes();
 
         assertFalse(StargateShapeRegistry.isEnabled("Massive"));
-        assertNotNull(StargateShapeRegistry.getStargateShape("Massive"),
+        assertNotNull(V3ShapeRegistry.getRings().get("Massive"),
             "a shape that is off is still loaded, so gates standing on it keep working");
     }
 

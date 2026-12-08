@@ -121,11 +121,12 @@ class ConfigLoadTest
         {
             for (final Path file : files.filter(f -> f.toString().endsWith(".shape")).toList())
             {
-                shipped.add(StargateShapeFactory.createShapeFromFile(
-                    Files.readAllLines(file, StandardCharsets.UTF_8).toArray(new String[0])));
+                final String[] lines = Files.readAllLines(file, StandardCharsets.UTF_8).toArray(new String[0]);
+                shipped.add(com.wormhole_xtreme.wormhole.model.ShapeHeader.read(lines).isV3()
+                    ? new com.wormhole_xtreme.wormhole.model.RingShape(lines) : StargateShapeFactory.createShapeFromFile(lines));
             }
         }
-        assertEquals(9, shipped.size(), "every shipped gate shape was read");
+        assertEquals(7, shipped.size(), "every shipped gate shape was read: five rings and the two version 2 Minimal files");
 
         MaterialGroupRegistry.discoverUndeclaredGroups(shipped);
 

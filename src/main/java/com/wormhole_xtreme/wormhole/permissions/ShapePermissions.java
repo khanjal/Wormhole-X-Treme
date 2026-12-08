@@ -153,7 +153,7 @@ public final class ShapePermissions
         {
             return true;
         }
-        final String node = useNode(gate.getGateShape().getShapeName());
+        final String node = useNode(nodeNameOf(gate));
         // Not hasPermission alone: a node the server never declared defaults to op.
         return (node == null) || !player.isPermissionSet(node) || player.hasPermission(node);
     }
@@ -179,22 +179,40 @@ public final class ShapePermissions
         {
             return false;
         }
-        final String node = buildNode(gate.getGateShape().getShapeName());
+        final String node = buildNode(nodeNameOf(gate));
         return (node != null) && player.hasPermission(node);
+    }
+
+    /**
+     * The name a gate's shape nodes are made from. A ring with a sign DHD is what 1.14 called {@code StandardSignDial}
+     * (and so on), and who may build or use one must not change with the upgrade, so through 2.x it keeps checking that
+     * old name's nodes, whichever of the old file or the new pair the gate came from.
+     */
+    private static String nodeNameOf(final Stargate gate)
+    {
+        final String shapeName = gate.getGateShape().getShapeName();
+        if (!(gate.getGateShape() instanceof com.wormhole_xtreme.wormhole.model.RingShape))
+        {
+            return shapeName;
+        }
+        final String stored = gate.getStoredDhdType();
+        if ((stored == null) || stored.isEmpty())
+        {
+            // No DHD type on file, as for a gate the legacy importer recorded under the plain ring name: in 1.14 that
+            // checked the ring's node whatever the sign flag said, and the type inferred from it must not change that.
+            return shapeName;
+        }
+        return com.wormhole_xtreme.wormhole.model.ShapeAliases.nameFor(shapeName, stored).orElse(shapeName);
     }
 
     /** Whether a player holds the node of any shape loaded. */
     private static boolean holdsAny(final Player player)
     {
-        for (final String name : StargateShapeRegistry.getStargateShapes().keySet())
-        {
-            final String node = buildNode(name);
-            if ((node != null) && player.hasPermission(node))
-            {
-                return true;
-            }
-        }
-        return false;
+        return java.util.stream.Stream.of(StargateShapeRegistry.getStargateShapes().keySet().stream(),
+                com.wormhole_xtreme.wormhole.model.V3ShapeRegistry.getRings().keySet().stream(),
+                com.wormhole_xtreme.wormhole.model.ShapeAliases.names().stream()).flatMap(s -> s)
+            .map(ShapePermissions::buildNode)
+            .anyMatch(node -> (node != null) && player.hasPermission(node));
     }
 
     /**
@@ -213,7 +231,10 @@ public final class ShapePermissions
         {
             return;
         }
-        for (final String name : shapeNames)
+        // The old paired names too, with their 1.14 defaults: their nodes are still checked through 2.x.
+        final java.util.Set<String> names = new java.util.LinkedHashSet<>(shapeNames);
+        names.addAll(com.wormhole_xtreme.wormhole.model.ShapeAliases.names());
+        for (final String name : names)
         {
             declareOne(manager, buildNode(name), "Allow building a " + name + " gate.", PermissionDefault.OP);
             declareOne(manager, useNode(name), "Allow using a " + name + " gate.", PermissionDefault.TRUE);

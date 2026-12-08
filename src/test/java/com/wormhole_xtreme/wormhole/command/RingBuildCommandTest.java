@@ -78,7 +78,7 @@ class RingBuildCommandTest
         when(plugin.getDataFolder()).thenReturn(tempDir);
         PluginTestSupport.install(plugin);
         V3ShapeRegistry.clear();
-        legacy = new Stargate3DShape(Files.readAllLines(Paths.get("src/main/resources/shapes/gate/Standard.shape"))
+        legacy = new Stargate3DShape(Files.readAllLines(Paths.get("src/test/resources/shapes/legacy/Standard.shape"))
             .toArray(new String[0]));
         final Map<String, Object> groups = new LinkedHashMap<>();
         groups.put("Standard", Map.of("structure", "OBSIDIAN", "chevron", "REDSTONE_LAMP"));
@@ -355,6 +355,24 @@ class RingBuildCommandTest
     }
 
     @Test
+    void aRefusedRingPreviewEndsAnEarlierChoiceForAnotherRing() throws Exception
+    {
+        loadRings();
+        try (MockedStatic<GatePreviews> previews = mockStatic(GatePreviews.class))
+        {
+            previews.when(() -> GatePreviews.showRing(any(), any(), any(), any(), anyInt()))
+                .thenReturn(GatePreviews.Shown.SHOWN, GatePreviews.Shown.OVER_LIMIT);
+
+            run("gate", "build", "Ring5");
+            assertEquals("Plain", StargateManager.getPlayerBuilderDhd(player), "the first preview stands");
+            run("gate", "build", "Standard");
+
+            assertNull(StargateManager.getPlayerBuilderDhd(player), "the refused one ends the earlier choice");
+            previews.verify(() -> GatePreviews.clearAll(player));
+        }
+    }
+
+    @Test
     void aPreviewOverTheLimitRemembersNoRingChoice() throws Exception
     {
         loadRings();
@@ -385,6 +403,54 @@ class RingBuildCommandTest
             StargateShapeRegistry.setEnabled("Ring5", true);
         }
         verify(player).sendMessage(saying("Ring5 is turned off on this server."));
+    }
+
+    @Test
+    void aTurnedOffOldPairedNameKeepsSignGatesOffForItsRingHoweverTheyAreAskedFor() throws Exception
+    {
+        loadRings();
+        assertTrue(new File(tempDir, "shapes" + File.separator + "gate").mkdirs());
+        StargateShapeRegistry.setEnabled("StandardSignDial", false);
+        try (MockedStatic<GatePreviews> previews = mockStatic(GatePreviews.class))
+        {
+            previews.when(() -> GatePreviews.showRing(any(), any(), any(), any(), anyInt())).thenReturn(GatePreviews.Shown.SHOWN);
+
+            run("gate", "build", "StandardSignDial");
+            run("gate", "build", "Standard", "dhd=Sign");
+            previews.verifyNoInteractions();
+
+            run("gate", "build", "Standard");
+            previews.verify(() -> GatePreviews.showRing(eq(player), any(RingShape.class), any(DhdShape.class), any(), anyInt()));
+            assertTrue(!complete("gate", "build", "StandardS").contains("StandardSignDial"), "and it is not offered");
+        }
+        finally
+        {
+            StargateShapeRegistry.setEnabled("StandardSignDial", true);
+        }
+        verify(player, times(2)).sendMessage(saying("StandardSignDial is turned off on this server."));
+    }
+
+    @Test
+    void anOldPairedNameCanBeTurnedOffAndOnThroughGateShapes() throws Exception
+    {
+        loadRings();
+        assertTrue(new File(tempDir, "shapes" + File.separator + "gate").mkdirs());
+        when(player.hasPermission("wormhole.config")).thenReturn(true);
+        try
+        {
+            run("gate", "shapes", "disable", "standardsigndial");
+            assertTrue(!StargateShapeRegistry.isEnabled("StandardSignDial"), "the old name is a switch of its own");
+            assertTrue(!StargateShapeRegistry.isEnabled("Standard", "Sign"));
+            assertTrue(StargateShapeRegistry.isEnabled("Standard", "Plain"));
+            assertTrue(!complete("gate", "build", "StandardS").contains("StandardSignDial"));
+
+            run("gate", "shapes", "enable", "StandardSignDial");
+            assertTrue(StargateShapeRegistry.isEnabled("Standard", "Sign"));
+        }
+        finally
+        {
+            StargateShapeRegistry.setEnabled("StandardSignDial", true);
+        }
     }
 
     @Test

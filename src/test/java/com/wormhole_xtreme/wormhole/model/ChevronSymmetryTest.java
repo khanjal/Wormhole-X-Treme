@@ -49,7 +49,7 @@ import org.junit.jupiter.api.Test;
 class ChevronSymmetryTest
 {
     /** Where the shipped shapes live in the source tree. */
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
 
     /**
      * The rings this applies to: upright, and with chevrons enough to be arranged at all.

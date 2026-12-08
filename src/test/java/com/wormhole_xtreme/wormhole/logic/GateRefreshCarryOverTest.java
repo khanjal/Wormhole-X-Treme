@@ -140,6 +140,30 @@ class GateRefreshCarryOverTest
         verify(fresh).toggleIrisActive(false);
     }
 
+    /** A gate recorded as Standard (a ring) that is really Minimal is re-read as the version 2 shape, as in 1.14. */
+    @Test
+    void aRingGateWhoseRingNoLongerFitsFallsThroughToTheVersion2Shapes()
+    {
+        final Stargate existing = new Stargate();
+        existing.setGateName("alpha");
+        final Stargate fresh = new Stargate();
+        final Block button = mock(Block.class);
+
+        try (MockedStatic<DhdFirstDetection> dhd = mockStatic(DhdFirstDetection.class);
+             MockedStatic<StargateHelper> helper = mockStatic(StargateHelper.class);
+             MockedStatic<CommandUtilities> util = mockStatic(CommandUtilities.class);
+             MockedStatic<StargateDBManager> db = mockStatic(StargateDBManager.class))
+        {
+            dhd.when(() -> DhdFirstDetection.isVersion3(existing)).thenReturn(true);
+            dhd.when(() -> DhdFirstDetection.redetectGate(existing, button, BlockFace.NORTH))
+                .thenReturn(new DhdFirstDetection.Outcome(null, null));
+            helper.when(() -> StargateHelper.checkStargate(button, BlockFace.NORTH)).thenReturn(fresh);
+
+            assertEquals(fresh, GateRefresh.refresh(existing, button, BlockFace.NORTH));
+            db.verify(() -> StargateDBManager.saveStargate(fresh));
+        }
+    }
+
     /** A gate whose iris was open is not shut by a regen. */
     @Test
     void anOpenIrisIsLeftOpen()

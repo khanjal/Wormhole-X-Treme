@@ -231,9 +231,9 @@ public final class DhdFirstDetection
             return Outcome.NONE;
         }
         final DhdShape type = V3ShapeRegistry.getDhds().get(existing.getDhdType());
-        final DhdMatch dhd = type != null ? matchDhd(world, holder, facing, type, budget)
-            : bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget);
-        if (dhd == null)
+        final DhdMatch dhd = matchOwnDhd(world, holder, facing, type, budget);
+        final DhdMatch layout = layoutOf(dhd, type, holder, facing);
+        if (layout == null)
         {
             return Outcome.NONE;
         }
@@ -246,10 +246,110 @@ public final class DhdFirstDetection
             if (gate != null && own.containsAll(keysOf(gate.getGateStructureBlocks())))
             {
                 gate.setGateName(existing.getGateName());
-                return new Outcome(bind(world, dial, facing, dhd, gate, ring), null);
+                return bound(existing, bind(world, dial, facing, layout, gate, ring), dhd != null);
             }
         }
         return Outcome.NONE;
+    }
+
+    /** The gate's own DHD type where it stands, else the best of every type. */
+    private static DhdMatch matchOwnDhd(final World world, final Block holder, final BlockFace facing, final DhdShape type,
+        final ReadBudget budget)
+    {
+        if (type == null)
+        {
+            return bestDhd(world, holder, facing, V3ShapeRegistry.getDhds().values(), budget);
+        }
+        return matchDhd(world, holder, facing, type, budget);
+    }
+
+    /**
+     * Where the type stands, even if the blocks it needs are not there: a gate built before 2.0 has its fittings where its
+     * old shape put them, which may be nowhere the type has cells. Null for a gate with no type to stand.
+     */
+    private static DhdMatch layoutOf(final DhdMatch found, final DhdShape type, final Block holder, final BlockFace facing)
+    {
+        if (found != null)
+        {
+            return found;
+        }
+        return (type == null) ? null : standing(type, holder, facing);
+    }
+
+    /**
+     * What a rematch came to once its ring is found and bound.
+     *
+     * <p>Where the gate's own fittings are is not where the type puts them when it was saved by 1.14 from a shape that hung
+     * them elsewhere (Horizontal's sit beside the button, not under it), so they were never the type's: they stay exactly
+     * where they are. A gate whose fittings agree with its type is rebound to it, and one whose DHD is not standing finds
+     * nothing.
+     *
+     * @param dhdStands
+     *            whether the DHD's blocks were really found
+     */
+    private static Outcome bound(final Stargate existing, final Stargate bound, final boolean dhdStands)
+    {
+        if (fittingsMoved(existing, bound))
+        {
+            // Kept only while the press the gate stored is still there: a gate whose DHD is broken or gone must not
+            // be regenerated from positions nothing stands at, which is the nothing it found before 2.0.
+            return pressStands(existing) ? new Outcome(keepFittings(existing, bound), null) : Outcome.NONE;
+        }
+        return dhdStands ? new Outcome(bound, null) : Outcome.NONE;
+    }
+
+    /** Whether the button (or lever) the gate recorded for its dial is still at the recorded position. */
+    private static boolean pressStands(final Stargate existing)
+    {
+        final Block press = existing.getGateDialLeverBlock();
+        if (press == null)
+        {
+            return false;
+        }
+        final Material type = press.getType();
+        return MaterialUtils.isButton(type) || (type == Material.LEVER);
+    }
+
+    /** A DHD type standing at a holder without asking the world whether its cells are there. */
+    private static DhdMatch standing(final DhdShape type, final Block holder, final BlockFace facing)
+    {
+        final DhdShape.Marker a = type.getActivation();
+        return new DhdMatch(type, GateGrid.fromMarker(a.layer(), a.position(), holder.getX(), holder.getY(), holder.getZ(), facing),
+            false, 0);
+    }
+
+    /** Whether the type's fittings would be somewhere other than where the gate already has the same fitting. */
+    private static boolean fittingsMoved(final Stargate existing, final Stargate bound)
+    {
+        return elsewhere(existing.getGateIrisLeverBlock(), bound.getGateIrisLeverBlock())
+            || elsewhere(existing.getGateRedstoneDialActivationBlock(), bound.getGateRedstoneDialActivationBlock())
+            || elsewhere(existing.getGateRedstoneSignActivationBlock(), bound.getGateRedstoneSignActivationBlock())
+            || elsewhere(existing.getGateRedstoneGateActivatedBlock(), bound.getGateRedstoneGateActivatedBlock());
+    }
+
+    private static boolean elsewhere(final Block had, final Block would)
+    {
+        return had != null && would != null
+            && (had.getX() != would.getX() || had.getY() != would.getY() || had.getZ() != would.getZ());
+    }
+
+    /** The gate with every fitting, and its name sign, as the existing gate has them. */
+    private static Stargate keepFittings(final Stargate existing, final Stargate bound)
+    {
+        bound.setGateDialLeverBlock(existing.getGateDialLeverBlock());
+        bound.setGateIrisLeverBlock(existing.getGateIrisLeverBlock());
+        // The ring has one name sign for every DHD, where HorizontalSignDial hung it away from its dial sign.
+        bound.setGateNameBlockHolder(existing.getGateNameBlockHolder());
+        bound.setGateRedstoneDialActivationBlock(existing.getGateRedstoneDialActivationBlock());
+        bound.setGateRedstoneSignActivationBlock(existing.getGateRedstoneSignActivationBlock());
+        bound.setGateRedstoneGateActivatedBlock(existing.getGateRedstoneGateActivatedBlock());
+        bound.setGateRedstonePowered(existing.isGateRedstonePowered());
+        bound.setGateDialSignBlock(existing.getGateDialSignBlock());
+        bound.setGateDialSign(existing.getGateDialSign());
+        bound.setGateSignPowered(existing.isGateSignPowered());
+        bound.setDhdType(existing.getStoredDhdType());
+        bound.setDhdFacing(existing.getDhdFacing());
+        return bound;
     }
 
     /** The ring standing with its reference cell on a block, or null where its chunks are not loaded or it does not match. */
@@ -1258,6 +1358,11 @@ public final class DhdFirstDetection
         {
             return new Outcome(null, "The DHD stands in the plane of the ring " + best.ring().getShapeName()
                 + ", so the ring could face either way; stand the DHD in front of it or behind it.");
+        }
+        // A server that turned off an old paired name (StandardSignDial) keeps that ring and DHD type off however it is built.
+        if (!StargateShapeRegistry.isEnabled(best.ring().getShapeName(), dhd.shape().getName()))
+        {
+            return Outcome.NONE;
         }
         return new Outcome(bind(world, clicked, dhdFacingOf(dhd), dhd, best.gate(), best.ring()), null);
     }

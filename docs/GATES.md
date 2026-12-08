@@ -52,8 +52,11 @@ rather than something built.
 
 ## Shapes
 
-Shapes live in `plugins/WormholeXTreme/shapes/gate/` as `.shape` files: nine shipped, which
-are six rings and three of those rings again carrying a dial sign. A shape is a stack of
+Shapes live in `plugins/WormholeXTreme/shapes/gate/` as `.shape` files, and the DHDs that dial
+them in `shapes/dhd/` (`Plain` and `Sign`): seven shipped, of which five (`Standard`, `Horizontal`,
+`Large`, `Grand`, `Massive`) are `Version=3` rings with no DHD in them, and two (`Minimal` and
+`MinimalSignDial`) are still `Version=2` files with the DHD built in. The drawings and the table
+below show the version 2 files as 1.14 shipped them, which is the geometry of the ring plus its DHD. A shape is a stack of
 numbered layers, each a grid of bracketed cells, plus a handful of `KEY=value` lines. The
 user-facing format is in the [gate guide](guide/GATES.md#shapes).
 

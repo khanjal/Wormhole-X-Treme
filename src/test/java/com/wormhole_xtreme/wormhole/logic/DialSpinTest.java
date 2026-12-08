@@ -27,7 +27,7 @@ import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
  */
 class DialSpinTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
     private static final String[] RINGS = { "Standard", "Large", "Grand", "Massive", "Horizontal" };
 
     @BeforeEach

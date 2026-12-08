@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.io.File;
@@ -179,8 +180,12 @@ class ShippedShapesTest
         Files.writeString(new File(dir, "Large.shape").toPath(), oldLarge() + "# my notes\n", StandardCharsets.UTF_8);
 
         ShippedShapes.updateUntouched(dir);
+        ShippedShapes.noteLegacyCopies(dir);
 
+        // Named once, by the one message that says why: an edited copy of a ring is the second method's to name.
         verify(WormholeXTreme.getThisPlugin()).prettyLog(eq(Level.INFO),
+            contains("Large.shape is an edited copy"));
+        verify(WormholeXTreme.getThisPlugin(), never()).prettyLog(eq(Level.INFO),
             contains("Large.shape has been edited"));
     }
 

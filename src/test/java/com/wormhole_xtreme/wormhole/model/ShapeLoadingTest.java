@@ -69,11 +69,15 @@ class ShapeLoadingTest
         StargateShapeRegistry.loadShapes(shapesDir());
 
         assertTrue(shapesDir().isDirectory(), "the folder is created on a first run");
-        assertNotNull(StargateShapeRegistry.getStargateShape("Standard"),
-            "Standard is one of the shapes shipped in the jar");
-        assertTrue(StargateShapeRegistry.getStargateShapes().size() >= 8,
-            "every shipped shape should have been restored and read, got "
-                + StargateShapeRegistry.getStargateShapes().keySet());
+        for (final String file : ShippedShapes.NAMES)
+        {
+            assertTrue(new File(shapesDir(), file).isFile(), file + " is shipped in the jar and was restored");
+        }
+        assertNotNull(StargateShapeRegistry.getStargateShape("Minimal"),
+            "Minimal is a version 2 shape shipped in the jar");
+        assertTrue(StargateShapeRegistry.getStargateShapes().keySet().containsAll(java.util.Set.of("Minimal", "MinimalSignDial")),
+            "every shipped version 2 shape should have been restored and read, got "
+                + StargateShapeRegistry.getStargateShapes().keySet() + "; the rings are read by V3ShapeRegistry");
     }
 
     /** A shape already on disk is kept as it is rather than overwritten by the shipped one. */
@@ -111,7 +115,7 @@ class ShapeLoadingTest
 
         StargateShapeRegistry.loadShapes(shapesDir());
 
-        assertNotNull(StargateShapeRegistry.getStargateShape("Standard"),
+        assertNotNull(StargateShapeRegistry.getStargateShape("Minimal"),
             "the shipped shapes still load around the broken one");
     }
 
@@ -146,8 +150,8 @@ class ShapeLoadingTest
 
         StargateShapeRegistry.loadShapes(shapesDir());
 
-        assertNotNull(StargateShapeRegistry.getStargateShape("Standard"),
-            "the shipped shapes load around the malformed one");
+        assertNotNull(StargateShapeRegistry.getStargateShape("Minimal"),
+            "the shipped version 2 shapes load around the malformed one");
         assertFalse(StargateShapeRegistry.getStargateShapes().containsKey("Malformed"),
             "and the malformed one is simply absent");
     }

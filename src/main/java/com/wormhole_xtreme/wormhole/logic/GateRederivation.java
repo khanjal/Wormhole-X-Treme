@@ -711,13 +711,14 @@ public final class GateRederivation
         if (DhdFirstDetection.isVersion3(gate))
         {
             final Stargate again = DhdFirstDetection.redetectGate(gate, button, facing).gate();
-            if (again == null)
+            if (again != null)
             {
-                return new Outcome(Result.NOT_DETECTED, List.of());
+                return new Outcome(Result.REDERIVED, new ArrayList<>(copyMarkers(gate, again)), null);
             }
-            return new Outcome(Result.REDERIVED, new ArrayList<>(copyMarkers(gate, again)), null);
+            // As in 1.14: a gate the legacy importer recorded as Standard may really be another shape, and a ring
+            // that is not found is no reason to stop looking. Standard is a ring now, so it falls through here.
         }
-        Stargate fresh = StargateHelper.checkStargate(button, facing, shape);
+        Stargate fresh = DhdFirstDetection.isVersion3(gate) ? null : StargateHelper.checkStargate(button, facing, shape);
         final List<Change> changes = new ArrayList<>();
         String former = null;
         if (fresh == null)
@@ -732,6 +733,8 @@ public final class GateRederivation
             changes.add(Change.SHAPE);
             former = shape.getShapeName();
             gate.setGateShape(fresh.getGateShape());
+            // The ring's DHD type belongs to the ring; the shape found brings its own fittings.
+            gate.setDhdType(null);
         }
         changes.addAll(copyMarkers(gate, fresh));
         return new Outcome(Result.REDERIVED, changes, former);

@@ -5,7 +5,10 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-src="$root/src/main/resources/shapes/gate"
+# The version 2 shapes, frozen as test resources: the viewer and the designer read the DHD pillar inside
+# the shape, which the version 3 rings that ship now do not have (the DHD is a type of its own).
+# Teaching them rings and DHD types is piece 9 of the 2.0 plan (#46); until then they show the shapes as 1.14 shipped them.
+src="$root/src/test/resources/shapes/legacy"
 dest="$root/docs/assets/shapes"
 
 rm -rf "$dest"

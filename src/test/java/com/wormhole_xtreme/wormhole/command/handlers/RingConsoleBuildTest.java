@@ -121,7 +121,7 @@ class RingConsoleBuildTest
     void withNoRingLoadedADhdOptionIsAnUnknownOptionAsItAlwaysWas() throws Exception
     {
         StargateShapeRegistry.getStargateShapes().put("Standard", new Stargate3DShape(
-            Files.readAllLines(java.nio.file.Paths.get("src/main/resources/shapes/gate/Standard.shape")).toArray(new String[0])));
+            Files.readAllLines(java.nio.file.Paths.get("src/test/resources/shapes/legacy/Standard.shape")).toArray(new String[0])));
         final String why = refusal(line("Standard", "dhd=Sign"));
 
         assertEquals("Unknown option dhd=Sign; only net= and idc= follow the facing.", why);

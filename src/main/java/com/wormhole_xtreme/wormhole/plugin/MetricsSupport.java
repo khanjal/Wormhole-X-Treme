@@ -18,6 +18,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.config.ConfigManager;
+import com.wormhole_xtreme.wormhole.model.DhdTypes;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.StargateManager;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
@@ -87,6 +88,8 @@ public final class MetricsSupport
             () -> irisAnimation(ConfigManager.getGateIrisAnimation(null, null))));
         started.addCustomChart(new AdvancedPie("gate_shapes",
             () -> shapeCounts(StargateManager.getAllGatesUnsorted())));
+        started.addCustomChart(new AdvancedPie("dhd_types",
+            () -> dhdTypeCounts(StargateManager.getAllGatesUnsorted())));
         started.addCustomChart(new AdvancedPie("portal_material",
             () -> portalMaterialCounts(StargateManager.getAllGatesUnsorted())));
         started.addCustomChart(new AdvancedPie("gate_material",
@@ -122,6 +125,24 @@ public final class MetricsSupport
     {
         final String name = String.valueOf(animation).toLowerCase(Locale.ROOT);
         return ConfigManager.irisAnimations().contains(name) ? name : "other";
+    }
+
+    /**
+     * How many gates there are of each DHD type: {@code Plain} and {@code Sign} by name, every other, which a server's own
+     * file can name anything, as {@code custom}.
+     *
+     * @return type to count; empty with no gates
+     */
+    static Map<String, Integer> dhdTypeCounts(final Collection<Stargate> gates)
+    {
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        for (final Stargate gate : gates)
+        {
+            final String type = gate.getDhdType();
+            final boolean shipped = DhdTypes.PLAIN.equals(type) || DhdTypes.SIGN.equals(type);
+            counts.merge(shipped ? type : "custom", 1, Integer::sum);
+        }
+        return counts;
     }
 
     /**

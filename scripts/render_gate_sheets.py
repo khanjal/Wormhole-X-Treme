@@ -5,7 +5,7 @@ Run from the repository root, with no arguments:
 
     python scripts/render_gate_sheets.py
 
-It reads every file in src/main/resources/shapes/gate and the material groups in
+It reads every file in src/test/resources/shapes/legacy and the material groups in
 src/main/resources/config.yml, writes one SVG per shape per state into docs/images/gates,
 and rewrites the tables in docs/GATES.md between the gallery markers. Re-run it whenever a
 shape or a palette changes -- GateGalleryTest fails until you do, because each image carries
@@ -31,7 +31,10 @@ import io
 import os
 import re
 
-SHAPES = "src/main/resources/shapes/gate"
+# The version 2 shapes as 1.14 shipped them, frozen as test resources: they carry the DHD pillar this
+# gallery draws, which the version 3 rings that ship now do not. Redrawing the gallery from rings and DHD
+# types is piece 9 of the 2.0 plan (#46); GateGalleryTest reads the same folder.
+SHAPES = "src/test/resources/shapes/legacy"
 
 # A shape whose name ends in this is a ring the gallery already shows, plus a sign dial. It is
 # left out of the gallery and represented by the DHD drawing instead.

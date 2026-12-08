@@ -45,7 +45,7 @@ import com.wormhole_xtreme.wormhole.PluginTestSupport;
  */
 class UnlitChevronTest
 {
-    private static final Path SHAPE_DIR = Paths.get("src/main/resources/shapes/gate");
+    private static final Path SHAPE_DIR = Paths.get("src/test/resources/shapes/legacy");
 
     /**
      * Parses a shipped shape, optionally rewriting one cell on the way in.

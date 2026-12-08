@@ -49,7 +49,7 @@ class ShippedMaterialsExistTest
     private static final List<String> NOT_MATERIALS = Arrays.asList(
         "MATERIAL_GROUPS", "PORTAL_MATERIAL", "IRIS_MATERIAL", "STARGATE_MATERIAL",
         "ACTIVE_MATERIAL", "SIGN_MATERIAL", "CHEVRON_MATERIAL", "LIGHT_TICKS", "WOOSH_TICKS",
-        "REDSTONE_ACTIVATED", "TRUE", "FALSE", "WALL_SIGN");
+        "REDSTONE_ACTIVATED", "TRUE", "FALSE", "WALL_SIGN", "DHD");
 
     /**
      * Settings whose value is a colour name, which looks exactly like a material name.
@@ -70,17 +70,20 @@ class ShippedMaterialsExistTest
         {
             files.add(config);
         }
-        final Path shapes = Paths.get("src/main/resources/shapes/gate");
-        if (Files.isDirectory(shapes))
+        for (final String folder : List.of("gate", "dhd"))
         {
-            // try-with-resources: Files.list holds an open directory handle until closed.
-            try (Stream<Path> listing = Files.list(shapes))
+            final Path shapes = Paths.get("src/main/resources/shapes/" + folder);
+            if (Files.isDirectory(shapes))
             {
-                for (final Path p : listing.toList())
+                // try-with-resources: Files.list holds an open directory handle until closed.
+                try (Stream<Path> listing = Files.list(shapes))
                 {
-                    if (p.getFileName().toString().endsWith(".shape"))
+                    for (final Path p : listing.toList())
                     {
-                        files.add(p);
+                        if (p.getFileName().toString().endsWith(".shape"))
+                        {
+                            files.add(p);
+                        }
                     }
                 }
             }

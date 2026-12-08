@@ -388,6 +388,10 @@ public class StargateYamlManager
         {
             shape = V3ShapeRegistry.getRings().get(shapeName);
         }
+        if (shape == null)
+        {
+            shape = applyAlias(s, shapeName);
+        }
         if (shape != null)
         {
             s.setGateShape(shape);
@@ -400,6 +404,30 @@ public class StargateYamlManager
             GATE_QUOTE + gateName + "\" was built from shape \"" + shapeName
                 + "\", which is not in the shapes folder. The gate still works; its shape"
                 + " name is kept as it is, and it cannot be regenerated until the shape is back.");
+    }
+
+    /**
+     * A gate saved under an old paired name ({@code StandardSignDial}) is its ring with its DHD type: the ring is the
+     * shape and the type is the gate's, unless the file names one of its own, which is read after this. It is written
+     * as the ring and the type the next time the gate is saved.
+     *
+     * @return the ring, or null if the name is no old name or its ring or type is not loaded
+     */
+    private static StargateShape applyAlias(final Stargate s, final String shapeName)
+    {
+        final ShapeAliases.Resolution resolved = ShapeAliases.expand(shapeName);
+        if (resolved.alias() == null)
+        {
+            return null;
+        }
+        final StargateShape ring = V3ShapeRegistry.getRings().get(resolved.alias().ring());
+        // The type only with its ring: a gate whose ring is not loaded keeps its old name, and nothing about it changes.
+        if (ring != null)
+        {
+            s.setDhdType(V3ShapeRegistry.getDhds().keySet().stream()
+                .filter(type -> type.equalsIgnoreCase(resolved.alias().dhdType())).findFirst().orElse(resolved.alias().dhdType()));
+        }
+        return ring;
     }
 
     /**

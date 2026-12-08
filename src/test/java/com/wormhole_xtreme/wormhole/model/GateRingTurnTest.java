@@ -70,7 +70,7 @@ class GateRingTurnTest
         PluginTestSupport.scheduler(scheduler);
         world = mock(World.class);
         when(world.getName()).thenReturn("here");
-        shape = new Stargate3DShape(Files.readAllLines(Paths.get("src/main/resources/shapes/gate/Standard.shape"))
+        shape = new Stargate3DShape(Files.readAllLines(Paths.get("src/test/resources/shapes/legacy/Standard.shape"))
             .toArray(new String[0]));
         grid = GateBlueprint.inFrontOf(shape, 0, 64, 0, BlockFace.NORTH);
         cells = GateBlueprint.of(shape, grid);
@@ -332,7 +332,7 @@ class GateRingTurnTest
         {
             ConfigTestSupport.set(
                 ConfigManager.ConfigKeys.GATE_DIAL_SPIN, "UNIVERSE");
-            shape = new Stargate3DShape(Files.readAllLines(Paths.get("src/main/resources/shapes/gate/Grand.shape"))
+            shape = new Stargate3DShape(Files.readAllLines(Paths.get("src/test/resources/shapes/legacy/Grand.shape"))
                 .toArray(new String[0]));
             grid = GateBlueprint.inFrontOf(shape, 0, 64, 0, BlockFace.NORTH);
             cells = GateBlueprint.of(shape, grid);
