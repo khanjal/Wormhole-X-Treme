@@ -79,6 +79,10 @@ public final class GateSerializer
         final byte[] raw = sized(byteBuff, length);
         byteBuff.get(raw);
         final String materialName = new String(raw, StandardCharsets.UTF_8);
+        if ("null".equals(materialName))
+        {
+            return null; // Dakto writes an absent material as the text "null"
+        }
         final Material material = Material.matchMaterial(materialName);
         if (material == null && !quiet)
         {

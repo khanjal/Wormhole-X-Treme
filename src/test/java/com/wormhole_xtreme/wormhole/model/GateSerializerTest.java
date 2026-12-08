@@ -455,6 +455,48 @@ class GateSerializerTest
         assertEquals(2, s2.getGatePortalBlocks().size());
     }
 
+    /**
+     * Dakto's own writer (StargateHelper.stargatetoBinary, materialNameBytes) stores an absent
+     * material as the four-byte text "null", not a zero length. Every gate that is not custom has
+     * four of them, so a real Dakto database must read as "none" without a warning per field.
+     */
+    @Test
+    void aDaktoRecordWithTheTextNullForAbsentMaterialsReadsQuietlyAsNone() throws Exception
+    {
+        final WormholeXTreme plugin = mock(WormholeXTreme.class);
+        PluginTestSupport.install(plugin);
+        try
+        {
+            final World w = mockWorld();
+            final byte[] plain = GateSerializer.stargateToBinary(gateWithBlocks(w));
+            final int at = materialsOffset();
+            final byte[] nullText = "null".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            final ByteBuffer b = ByteBuffer.allocate(plain.length - 16 + 4 * (4 + nullText.length));
+            b.put(plain, 0, at);
+            for (int i = 0; i < 4; i++)
+            {
+                b.putInt(nullText.length);
+                b.put(nullText);
+            }
+            b.put(plain, at + 16, plain.length - at - 16);
+            final byte[] dakto = b.array();
+            dakto[0] = 8;
+
+            final Stargate s = GateSerializer.parseVersionedData(dakto, w, "dakto", null);
+
+            assertNull(s.getGateCustomStructureMaterial());
+            assertNull(s.getGateCustomPortalMaterial());
+            assertNull(s.getGateCustomLightMaterial());
+            assertNull(s.getGateCustomIrisMaterial());
+            assertEquals(3, s.getGateStructureBlocks().size());
+            verify(plugin, never()).prettyLog(eq(Level.WARNING), anyString());
+        }
+        finally
+        {
+            PluginTestSupport.remove();
+        }
+    }
+
     @Test
     void aVersion8GateWithNoCustomMaterialsReadsAsNoneInEitherLayout()
     {
