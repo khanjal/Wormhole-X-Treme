@@ -126,6 +126,8 @@ public class ExportCommand implements SubCommand
             case DIAL_SIGN_TARGET -> Messages.get(sender, "export.dropped.kind.dial-sign-target");
             case OWNER_UNKNOWN -> Messages.get(sender, "export.dropped.kind.owner-unknown");
             case OWNER_UUID -> Messages.get(sender, "export.dropped.kind.owner-uuid");
+            case DHD_APART -> Messages.get(sender, "export.dropped.kind.dhd-apart");
+            case EXTRA_DHDS -> Messages.get(sender, "export.dropped.kind.extra-dhds");
         };
     }
 }

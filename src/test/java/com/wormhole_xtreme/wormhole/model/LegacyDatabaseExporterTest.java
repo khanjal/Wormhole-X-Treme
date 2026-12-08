@@ -404,6 +404,126 @@ class LegacyDatabaseExporterTest
             "a setting no gate has is not listed");
     }
 
+    private static void loadTheShippedRings()
+    {
+        V3ShapeRegistry.load(new File("src/main/resources/shapes/gate"), new File("src/main/resources/shapes/dhd"));
+        assertEquals(5, V3ShapeRegistry.getRings().size());
+    }
+
+    private static Stargate ringGate(final String ring, final String dhdType)
+    {
+        final Stargate gate = new Stargate();
+        gate.setGateName("Gate");
+        gate.setGateShapeName(ring);
+        gate.setDhdType(dhdType);
+        return gate;
+    }
+
+    /** A ring with a Plain DHD is the older plugins' shape of that name. */
+    @Test
+    void aRingWithAPlainDhdIsWrittenUnderItsOwnName()
+    {
+        loadTheShippedRings();
+        try
+        {
+            assertEquals("Standard", LegacyDatabaseExporter.exportShape(ringGate("Standard", "Plain")).name());
+            assertEquals("Large", LegacyDatabaseExporter.exportShape(ringGate("Large", "Plain")).name());
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A ring with a Sign DHD is written under its paired name where there is one (plan #46, "Import, export"). */
+    @Test
+    void aRingWithASignDhdIsWrittenUnderItsPairedName()
+    {
+        loadTheShippedRings();
+        try
+        {
+            assertEquals("StandardSignDial", LegacyDatabaseExporter.exportShape(ringGate("Standard", "Sign")).name());
+            assertEquals("HorizontalSignDial", LegacyDatabaseExporter.exportShape(ringGate("horizontal", "Sign")).name());
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** {@code Large}, {@code Grand} and {@code Massive} with a sign have no older name: left out and listed, not renamed. */
+    @Test
+    void aRingAndDhdWithNoOlderNameIsLeftOutAndSaid()
+    {
+        loadTheShippedRings();
+        try
+        {
+            final LegacyDatabaseExporter.ExportShape large = LegacyDatabaseExporter.exportShape(ringGate("Large", "Sign"));
+            assertNull(large.name());
+            assertEquals("its ring \"Large\" with a Sign DHD has no name the older plugins know", large.refusal());
+            assertNull(LegacyDatabaseExporter.exportShape(ringGate("Standard", "Fancy")).name(),
+                "a custom DHD type has no older name either");
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A gate on a version 2 shape is written as it always was, whatever its sign flag says. */
+    @Test
+    void aGateOnAVersion2ShapeKeepsItsName()
+    {
+        V3ShapeRegistry.clear();
+        assertEquals("StandardSignDial", LegacyDatabaseExporter.exportShape(ringGate("StandardSignDial", "Sign")).name());
+        assertEquals("Pegasus", LegacyDatabaseExporter.exportShape(ringGate("Pegasus", "Sign")).name());
+        assertNull(LegacyDatabaseExporter.exportShape(ringGate("Atlantis", "Plain")).name());
+    }
+
+    /** A row named StandardSignDial imports as the ring and a Sign DHD and exports under that name again. */
+    @Test
+    void aPairedNameComesInAsRingAndSignAndGoesOutAsThePairedName() throws Exception
+    {
+        loadTheShippedRings();
+        try
+        {
+            final Stargate gate = importedGate("Abydos", "StandardSignDial");
+            assertEquals("Standard", gate.getGateShapeName());
+            assertEquals("Sign", gate.getDhdType());
+
+            final LegacyDatabaseExporter.Result out = LegacyDatabaseExporter.export();
+
+            assertNull(out.getProblem(), () -> "problem " + java.util.Arrays.toString(out.getProblemArgs()));
+            assertEquals(1, out.getExported(), "skipped: " + out.getSkipped());
+            try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + out.getFile().getAbsolutePath());
+                Statement query = db.createStatement();
+                ResultSet rows = query.executeQuery("SELECT GateShape FROM Stargates"))
+            {
+                assertTrue(rows.next());
+                assertEquals("StandardSignDial", rows.getString(1));
+            }
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A gate with no blocks to lay its ring on is not said to have its DHD apart: nothing is known. */
+    @Test
+    void aGateThatCannotBeLaidOnItsRingIsNotCalledApart()
+    {
+        loadTheShippedRings();
+        try
+        {
+            assertFalse(LegacyDatabaseExporter.dhdIsApart(ringGate("Standard", "Plain")));
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
     /** Without a driver nothing is written, and the message says why. */
     @Test
     void withoutADriverNothingIsWrittenAndTheReasonIsGiven() throws Exception

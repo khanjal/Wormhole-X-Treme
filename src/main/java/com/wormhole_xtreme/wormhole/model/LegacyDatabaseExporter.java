@@ -24,7 +24,10 @@ import java.util.logging.Level;
 
 import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 
+import com.wormhole_xtreme.wormhole.logic.GateGrid;
+import com.wormhole_xtreme.wormhole.logic.GateRederivation;
 import com.wormhole_xtreme.wormhole.utils.DataLayout;
 import com.wormhole_xtreme.wormhole.utils.PluginLog;
 
@@ -61,7 +64,11 @@ public final class LegacyDatabaseExporter
     public enum Dropped
     {
         USE_COST, DIAL_SPIN, IRIS_ANIMATION, MATERIAL_GROUP, FRAME_MATERIAL, DIAL_SIGN_TARGET,
-        OWNER_UUID, OWNER_UNKNOWN
+        OWNER_UUID, OWNER_UNKNOWN,
+        /** A DHD that does not stand at its ring's own spot: the older plugins re-detect from it and would not find the gate. */
+        DHD_APART,
+        /** DHDs beyond the first: the older format holds one dial button per gate. */
+        EXTRA_DHDS
     }
 
     /** Why an export could not run at all. */
@@ -284,8 +291,9 @@ public final class LegacyDatabaseExporter
     private static boolean addRow(final PreparedStatement insert, final Stargate gate, final Ids ids,
         final Result result) throws SQLException
     {
-        final String shape = canonicalShape(gate.getGateShapeName());
-        final String refusal = whyNotExportable(gate, shape);
+        final ExportShape named = exportShape(gate);
+        final String shape = named.name();
+        final String refusal = (named.refusal() != null) ? named.refusal() : whyNotExportable(gate, shape);
         if (refusal != null)
         {
             result.skipped.add(gate.getGateName() + ": " + refusal);
@@ -367,6 +375,45 @@ public final class LegacyDatabaseExporter
         return null;
     }
 
+    /**
+     * The shape name a gate is written under, and why not if it has none.
+     *
+     * @param name
+     *            the name the older plugins know the gate by, or null
+     * @param refusal
+     *            why the gate cannot be written, or null
+     */
+    record ExportShape(String name, String refusal) {}
+
+    /**
+     * A gate on a version 3 ring is written under the older name of its ring and DHD type: a ring with a Plain DHD under
+     * the ring's own name, a ring with a Sign DHD under its paired name ({@code Standard} + {@code Sign} is
+     * {@code StandardSignDial}). A ring and type with no older name (a {@code Large} with a sign, a custom DHD type) is
+     * left out and named, as an unknown shape is. Every other gate, and any gate on a version 2 shape, keeps the name it has.
+     */
+    static ExportShape exportShape(final Stargate gate)
+    {
+        final String shapeName = gate.getGateShapeName();
+        if (shapeName == null || V3ShapeRegistry.getRings().keySet().stream().noneMatch(shapeName::equalsIgnoreCase))
+        {
+            return new ExportShape(canonicalShape(shapeName), null);
+        }
+        final String type = gate.getDhdType();
+        if (DhdTypes.PLAIN.equalsIgnoreCase(type))
+        {
+            return new ExportShape(canonicalShape(shapeName), null);
+        }
+        final String older = DhdTypes.SIGN.equalsIgnoreCase(type)
+            ? ShapeAliases.nameFor(shapeName, type).map(LegacyDatabaseExporter::canonicalShape).orElse(null)
+            : null;
+        if (older != null)
+        {
+            return new ExportShape(older, null);
+        }
+        return new ExportShape(null, "its ring \"" + shapeName + "\" with a " + type
+            + " DHD has no name the older plugins know");
+    }
+
     /** @return the shape under the name the older plugins use, or null if they have none of that name */
     static String canonicalShape(final String name)
     {
@@ -390,6 +437,38 @@ public final class LegacyDatabaseExporter
         count(dropped, Dropped.DIAL_SIGN_TARGET, gate.getGateDialSignTargetName() != null);
         count(dropped, Dropped.OWNER_UUID, isUuid(gate.getGateOwner()));
         count(dropped, Dropped.OWNER_UNKNOWN, isUuid(gate.getGateOwner()) && (name == null));
+        count(dropped, Dropped.DHD_APART, dhdIsApart(gate));
+        count(dropped, Dropped.EXTRA_DHDS, gate.getDhds().size() > 1);
+    }
+
+    /**
+     * Whether the gate's DHD stands somewhere other than its ring's own {@code :DHD} spot. A gate that cannot be laid on
+     * its ring, or a ring that names no spot, is not said to be apart: nothing is known.
+     */
+    static boolean dhdIsApart(final Stargate gate)
+    {
+        final String shapeName = gate.getGateShapeName();
+        final RingShape ring = (shapeName == null) ? null : V3ShapeRegistry.getRings().entrySet().stream()
+            .filter(e -> e.getKey().equalsIgnoreCase(shapeName)).map(Map.Entry::getValue).findFirst().orElse(null);
+        final List<DhdBinding> dhds = gate.getDhds();
+        if (ring == null || !ring.hasDhdSpot() || dhds.isEmpty())
+        {
+            return false;
+        }
+        final GateRederivation.Layout layout = GateRederivation.layoutFor(gate, ring);
+        if (layout == null)
+        {
+            return false;
+        }
+        final GateGrid grid = layout.grid();
+        final int[] p = ring.getDhdPosition();
+        final Block holder = dhds.get(0).holder();
+        if (holder == null)
+        {
+            return false;
+        }
+        return grid.x(ring.getDhdLayer(), p[2]) != holder.getX() || grid.y(p[1]) != holder.getY()
+            || grid.z(ring.getDhdLayer(), p[2]) != holder.getZ();
     }
 
     private static void count(final Map<Dropped, Integer> dropped, final Dropped kind, final boolean has)
