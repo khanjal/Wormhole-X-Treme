@@ -79,6 +79,10 @@ public final class GateSerializer
         final byte[] raw = sized(byteBuff, length);
         byteBuff.get(raw);
         final String materialName = new String(raw, StandardCharsets.UTF_8);
+        if ("null".equals(materialName))
+        {
+            return null; // Dakto writes an absent material as the text "null"
+        }
         final Material material = Material.matchMaterial(materialName);
         if (material == null && !quiet)
         {
@@ -164,7 +168,7 @@ public final class GateSerializer
         }
         else if (s.getLoadedVersion() == 9)
         {
-            readVersion8Or9(s, byteBuff, w, true, false);
+            readVersion8Or9(s, byteBuff, w, true, false, false);
             warnIfBytesRemain(byteBuff);
             return s;
         }
@@ -188,10 +192,11 @@ public final class GateSerializer
         final StargateNetwork network)
     {
         boolean byName;
+        boolean namePresent = false;
         try
         {
             final ByteBuffer trial = ByteBuffer.wrap(gateData, 1, gateData.length - 1);
-            readVersion8Or9(newGate(w, name, network), trial, w, true, true);
+            namePresent = readVersion8Or9(newGate(w, name, network), trial, w, true, true, false);
             byName = trial.remaining() == 0;
         }
         catch (final RuntimeException e)
@@ -201,7 +206,10 @@ public final class GateSerializer
 
         final Stargate s = newGate(w, name, network);
         final ByteBuffer byteBuff = ByteBuffer.wrap(gateData, 1, gateData.length - 1);
-        readVersion8Or9(s, byteBuff, w, byName, false);
+        // A name really present under version 8 is only ever Dakto's writer (a real name, or its text
+        // "null"), which keeps the arrival Y as it holds it in memory. Four "none" ordinals of -1 also
+        // fit the names layout exactly, but are this fork's own v8 record, which saves Y minus one.
+        readVersion8Or9(s, byteBuff, w, byName, false, byName && namePresent);
         warnIfBytesRemain(byteBuff);
         return s;
     }
@@ -408,7 +416,7 @@ public final class GateSerializer
         final String faceName = new String(strBytes, StandardCharsets.UTF_8);
         s.setGateFacing(BlockFace.valueOf(faceName));
 
-        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing());
+        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing(), 1.0);
     }
 
     /**
@@ -452,23 +460,28 @@ public final class GateSerializer
      *            whether the custom materials are names (version 9, and Dakto's version 8) or ordinals
      * @param quiet
      *            true for a trial read, which logs nothing and leaves the dial sign alone
+     * @param arrivalYAsStored
+     *            true for Dakto's record, whose arrival Y is already where a traveller stands; false
+     *            for this fork's own, which saves the block under the feet and adds one back
+     * @return whether any custom material was stored as a name with text in it (a positive length)
      */
-    private static void readVersion8Or9(final Stargate s, final ByteBuffer byteBuff, final World w,
-        final boolean materialsByName, final boolean quiet)
+    private static boolean readVersion8Or9(final Stargate s, final ByteBuffer byteBuff, final World w,
+        final boolean materialsByName, final boolean quiet, final boolean arrivalYAsStored)
     {
         final byte[] blocArray = new byte[12];
 
         readAnchors(s, byteBuff, w, blocArray);
         readSignAndTarget(s, byteBuff, w, blocArray, true, quiet);
-        readFacingAndOrientation(s, byteBuff);
+        readFacingAndOrientation(s, byteBuff, arrivalYAsStored);
         readIrisAndLights(s, byteBuff);
         readRedstone(s, byteBuff, w, blocArray);
-        readCustom(s, byteBuff, materialsByName, quiet);
+        final boolean namePresent = readCustom(s, byteBuff, materialsByName, quiet);
 
         readBlockRun(byteBuff, w, blocArray, s.getGateStructureBlocks());
         readBlockRun(byteBuff, w, blocArray, s.getGatePortalBlocks());
         readWaves(byteBuff, w, blocArray, s.getGateLightBlocks());
         readWaves(byteBuff, w, blocArray, s.getGateWooshBlocks());
+        return namePresent;
     }
 
     /**
@@ -593,7 +606,8 @@ public final class GateSerializer
      * @param s
      *            the gate being built, already carrying its teleport locations
      */
-    private static void readFacingAndOrientation(final Stargate s, final ByteBuffer byteBuff)
+    private static void readFacingAndOrientation(final Stargate s, final ByteBuffer byteBuff,
+        final boolean arrivalYAsStored)
     {
         final int facingSize = byteBuff.getInt();
         final byte[] strBytes = sized(byteBuff, facingSize);
@@ -601,8 +615,9 @@ public final class GateSerializer
         final String faceName = new String(strBytes, StandardCharsets.UTF_8);
         s.setGateFacing(BlockFace.valueOf(faceName));
 
-        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing());
-        orientArrival(s.getGateMinecartTeleportLocation(), s.getGateFacing());
+        final double lift = arrivalYAsStored ? 0.0 : 1.0;
+        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing(), lift);
+        orientArrival(s.getGateMinecartTeleportLocation(), s.getGateFacing(), lift);
     }
 
     /**
@@ -612,10 +627,12 @@ public final class GateSerializer
      *            the saved location, moved in place
      * @param facing
      *            the way the gate faces
+     * @param lift
+     *            blocks to raise it, one for this fork's own records and none for Dakto's
      */
-    private static void orientArrival(final Location arrival, final BlockFace facing)
+    private static void orientArrival(final Location arrival, final BlockFace facing, final double lift)
     {
-        arrival.setY(arrival.getY() + 1.0);
+        arrival.setY(arrival.getY() + lift);
         arrival.setYaw(WorldUtils.getDegreesFromBlockFace(facing));
         arrival.setPitch(0);
     }
@@ -716,21 +733,26 @@ public final class GateSerializer
      *            whether materials are stored by name, which is true from version 9
      * @param quiet
      *            true for a trial read, which logs nothing
+     * @return whether a material was stored as a name with text in it
      */
-    private static void readCustom(final Stargate s, final ByteBuffer byteBuff, final boolean materialsByName,
+    private static boolean readCustom(final Stargate s, final ByteBuffer byteBuff, final boolean materialsByName,
         final boolean quiet)
     {
         s.setGateCustom(DataUtils.byteToBoolean(byteBuff.get()));
+        final int materialsStart = byteBuff.position();
         s.setGateCustomStructureMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "structure", quiet));
         s.setGateCustomPortalMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "portal", quiet));
         s.setGateCustomLightMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "light", quiet));
         s.setGateCustomIrisMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "iris", quiet));
+        // Four bare length fields are 16 bytes; anything more is a name with text in it.
+        final boolean namePresent = materialsByName && byteBuff.position() - materialsStart > 16;
         s.setGateCustomWooshTicks(byteBuff.getInt());
         s.setGateCustomLightTicks(byteBuff.getInt());
         s.setGateCustomWooshDepth(byteBuff.getInt());
         s.setGateCustomWooshDepthSquared(s.getGateCustomWooshDepth() >= 0
             ? s.getGateCustomWooshDepth() * s.getGateCustomWooshDepth()
             : -1);
+        return namePresent;
     }
 
     /**

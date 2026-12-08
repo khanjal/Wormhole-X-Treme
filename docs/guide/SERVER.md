@@ -458,6 +458,8 @@ nothing. If old gates are found on startup and you have none, the log says so on
 
 `WormholeXTremeDB/` keeps its name because that is how the import finds the database.
 
+The import only reads SQLite. A Dakto WormholeXTreme server that runs on MySQL or MariaDB has no SQLite file to read, or has a stale one from before it switched, which imports the old gates without complaint; check the file's date before trusting it.
+
 **`/wormhole export sqlite`** is the way back out, for going back to the original plugin or running
 Dakto's WormholeXTreme on a second server. It needs `wormhole.export` and writes a new
 `WormholeXTreme.sqlite` into `exports/<yyyyMMdd-HHmmss>/` (with `-2`, `-3` on a clash) under the plugin folder, never into

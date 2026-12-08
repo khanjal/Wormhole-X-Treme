@@ -116,7 +116,7 @@ somebody else's release notes, and the record of where this fork came from.
 
 **Fixed**
 
-- **`gate import` reads a database a Dakto server has run.** Its gates, saved as version 8 with the materials as names, failed to import; they now come in with their materials.
+- **`gate import` reads a database a Dakto server has run.** Its gates, saved as version 8 with the materials as names, failed to import; they now come in with their materials. Dakto writes a gate with no custom material as the text `null`, which now reads as none without a warning for each field ([#800](https://github.com/khanjal/Wormhole-X-Treme/issues/800)). Gates from a Dakto database also arrive where Dakto had them, not one block higher; a gate from the 2011 original is unchanged.
 
 ### Internals
 
