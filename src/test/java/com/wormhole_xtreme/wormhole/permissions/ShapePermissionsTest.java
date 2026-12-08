@@ -93,6 +93,61 @@ class ShapePermissionsTest
         return gate;
     }
 
+    /** A ring called that, with a DHD type, as a 1.14 StandardSignDial loads. */
+    private static Stargate ringGate(final String ring, final String dhdType)
+    {
+        final com.wormhole_xtreme.wormhole.model.RingShape shape = mock(com.wormhole_xtreme.wormhole.model.RingShape.class);
+        when(shape.getShapeName()).thenReturn(ring);
+        final Stargate gate = new Stargate();
+        gate.setGateName("far");
+        gate.setGateOwner(OWNER);
+        gate.setGateShape(shape);
+        gate.setDhdType(dhdType);
+        return gate;
+    }
+
+    private static Player withheld(final String node)
+    {
+        final Player p = playerWith();
+        when(p.isPermissionSet(node)).thenReturn(true);
+        return p;
+    }
+
+    @Test
+    void aSignGateOnTheStandardRingIsUsedUnderTheOldNamesNodeNotTheRings()
+    {
+        final Stargate sign = ringGate("Standard", "Sign");
+
+        assertFalse(ShapePermissions.mayUse(withheld("wormhole.use.standardsigndial"), sign),
+            "a rank refused StandardSignDial in 1.14 is still refused");
+        assertTrue(ShapePermissions.mayUse(withheld("wormhole.use.standard"), sign),
+            "and one refused only Standard could use it then, and can now");
+        assertFalse(ShapePermissions.mayUse(withheld("wormhole.use.standard"), ringGate("Standard", "Plain")));
+    }
+
+    @Test
+    void aSignGateOnTheStandardRingIsBuiltUnderTheOldNamesNodeAsIn114()
+    {
+        assertTrue(ShapePermissions.mayBuild(playerWith("wormhole.build.standardsigndial"), ringGate("Standard", "Sign")));
+        assertFalse(ShapePermissions.mayBuild(playerWith("wormhole.build.standard"), ringGate("Standard", "Sign")),
+            "the ring's node never built a sign gate");
+        assertTrue(ShapePermissions.mayBuild(playerWith("wormhole.build.standard"), ringGate("Standard", "Plain")));
+        assertFalse(ShapePermissions.mayBuild(playerWith("wormhole.build.standardsigndial"), ringGate("Standard", "Plain")));
+    }
+
+    @Test
+    void horizontalSignGatesKeepTheirOldNodesToo()
+    {
+        assertTrue(ShapePermissions.mayBuild(playerWith("wormhole.build.horizontalsigndial"), ringGate("Horizontal", "Sign")));
+        assertFalse(ShapePermissions.mayUse(withheld("wormhole.use.horizontalsigndial"), ringGate("Horizontal", "Sign")));
+    }
+
+    @Test
+    void aRankHoldingOnlyAnOldSignNodeMayStartABuildBeforeAnyGateIsFound()
+    {
+        assertTrue(ShapePermissions.mayBuild(playerWith("wormhole.build.standardsigndial"), null));
+    }
+
     /** The node is the shape's name in lower case, with anything but a letter, digit or underscore made an underscore. */
     @Test
     void aShapesNodeIsItsNameMadeSafe()
@@ -313,7 +368,26 @@ class ShapePermissionsTest
             ShapePermissions.declare(List.of("Standard", "Grand"));
         }
 
-        verify(manager, times(4)).addPermission(any(Permission.class));
+        // Two shapes' build and use nodes, and the same two for each old paired name, still checked through 2.x.
+        verify(manager, times(4 + 2 * com.wormhole_xtreme.wormhole.model.ShapeAliases.names().size()))
+            .addPermission(any(Permission.class));
+    }
+
+    @Test
+    void theOldPairedNamesNodesAreDeclaredWithTheir114Defaults()
+    {
+        final Server server = mock(Server.class);
+        final PluginManager manager = mock(PluginManager.class);
+        when(server.getPluginManager()).thenReturn(manager);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class))
+        {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            ShapePermissions.declare(List.of("Standard"));
+        }
+        verify(manager).addPermission(argThat((Permission p) -> "wormhole.build.standardsigndial".equals(p.getName())
+            && (p.getDefault() == PermissionDefault.OP)));
+        verify(manager).addPermission(argThat((Permission p) -> "wormhole.use.horizontalsigndial".equals(p.getName())
+            && (p.getDefault() == PermissionDefault.TRUE)));
     }
 
     /** Declared to the server so a permissions plugin lists them, for operators by default, and not twice. */

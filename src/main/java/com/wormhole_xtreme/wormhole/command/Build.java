@@ -368,9 +368,26 @@ public class Build implements CommandExecutor
                 player.sendMessage(ChatText.info(previewing(player, ring, group, false)));
                 actionList(player, ChatText.info(Messages.get(player, "gate.preview.look-at-it"))).send(player);
             }
-            case OVER_LIMIT -> overLimit(player);
-            case NO_DHD -> player.sendMessage(ChatText.error(Messages.get(player, "gate.preview.no-room-for-dhd", ringName,
-                dhdName)));
+            case OVER_LIMIT ->
+            {
+                dropEarlierChoice(player);
+                overLimit(player);
+            }
+            case NO_DHD ->
+            {
+                dropEarlierChoice(player);
+                player.sendMessage(ChatText.error(Messages.get(player, "gate.preview.no-room-for-dhd", ringName, dhdName)));
+            }
+        }
+    }
+
+    /** A refused ring preview ends an earlier ring choice, and takes its preview down: the next press must not be read as it. */
+    private static void dropEarlierChoice(final Player player)
+    {
+        if (StargateManager.getPlayerBuilderDhd(player) != null)
+        {
+            GatePreviews.clearAll(player);
+            StargateManager.finishPlayerBuild(player);
         }
     }
 

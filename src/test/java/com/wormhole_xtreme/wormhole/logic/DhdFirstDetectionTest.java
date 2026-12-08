@@ -98,7 +98,8 @@ class DhdFirstDetectionTest
         unloadedReads = 0;
         DhdNegativeCache.clear();
         DhdNegativeCache.clock = System::currentTimeMillis;
-        world = mock(World.class);
+        // stubOnly: detection reads thousands of blocks, and a recorded call each fills the heap of a small test JVM.
+        world = mock(World.class, org.mockito.Mockito.withSettings().stubOnly());
         when(world.getName()).thenReturn("test");
         when(world.isChunkLoaded(anyInt(), anyInt())).thenAnswer(inv -> chunkLoaded.test(inv.getArgument(0, Integer.class)));
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv -> {
@@ -312,6 +313,31 @@ class DhdFirstDetectionTest
         }
         DhdNegativeCache.clear();
         assertNotNull(DhdFirstDetection.detect(button, BlockFace.NORTH, false).gate(), "and found again once it is on");
+    }
+
+    @Test
+    void aCustomSignDhdTypeIsBlockedToo_ItIsStillTheSignGateTheOldNameStoodFor() throws Exception
+    {
+        final String[] custom = withName(SIGN_TYPE, "MySign");
+        load(STANDARD_RING, PLAIN, custom);
+        buildRing(0, 64, 100);
+        placed.put(key(2, 64, 94), Material.STONE);
+        placed.put(key(2, 65, 94), Material.STONE);
+        placed.put(key(2, 65, 93), Material.OAK_WALL_SIGN);
+        final Sign state = mock(Sign.class);
+        final SignSide side = mock(SignSide.class);
+        when(side.getLine(anyInt())).thenReturn("");
+        when(state.getSide(Side.FRONT)).thenReturn(side);
+        states.put(key(2, 65, 93), state);
+        setEnabled("StandardSignDial", false);
+        try
+        {
+            assertNull(DhdFirstDetection.detect(blockAt(2, 64, 93), BlockFace.NORTH, false).gate());
+        }
+        finally
+        {
+            setEnabled("StandardSignDial", true);
+        }
     }
 
     @Test

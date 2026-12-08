@@ -87,7 +87,7 @@ class RingBuildPressTest
         when(player.getName()).thenReturn("builder");
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         when(player.isOp()).thenReturn(true);
-        final World world = mock(World.class);
+        final World world = mock(World.class, org.mockito.Mockito.withSettings().stubOnly());
         when(world.getName()).thenReturn("w");
         final Switch data = mock(Switch.class);
         when(data.getFacing()).thenReturn(BlockFace.NORTH);
@@ -294,6 +294,22 @@ class RingBuildPressTest
             }
 
             detection.verify(() -> DhdFirstDetection.mightBeDhd(any(), any()), times(1));
+        }
+    }
+
+    @Test
+    void aPlayerWhoMayNotBuildNeverPaysForTheBlockReads()
+    {
+        com.wormhole_xtreme.wormhole.logic.BuildHint.clear(player.getUniqueId());
+        try (MockedStatic<DhdFirstDetection> detection = mockStatic(DhdFirstDetection.class, Mockito.CALLS_REAL_METHODS);
+             MockedStatic<WXPermissions> perms = mockStatic(WXPermissions.class))
+        {
+            detection.when(() -> DhdFirstDetection.mightBeDhd(any(), any())).thenReturn(true);
+            perms.when(() -> WXPermissions.checkWXPermissions(eq(player), any(WXPermissions.PermissionType.class))).thenReturn(false);
+
+            press();
+
+            detection.verify(() -> DhdFirstDetection.mightBeDhd(any(), any()), never());
         }
     }
 

@@ -215,11 +215,11 @@ public final class GateInteractionHandler
      */
     private static void hintToBuildFirst(final Player player, final Block clickedBlock, final BlockFace facing)
     {
-        // The once-a-minute check goes before the one that reads up to 2,000 blocks, so repeat presses do not pay for it.
+        // Cheapest first: a player who may not build, or was told a moment ago, never pays for the block reads.
         if (V3ShapeRegistry.getRings().isEmpty()
+            || !WXPermissions.checkWXPermissions(player, PermissionType.BUILD)
             || !com.wormhole_xtreme.wormhole.logic.BuildHint.due(player.getUniqueId())
             || !com.wormhole_xtreme.wormhole.logic.DhdFirstDetection.mightBeDhd(clickedBlock, facing)
-            || !WXPermissions.checkWXPermissions(player, PermissionType.BUILD)
             || !com.wormhole_xtreme.wormhole.logic.BuildHint.tryAcquire(player.getUniqueId()))
         {
             return;

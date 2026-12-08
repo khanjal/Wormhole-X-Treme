@@ -24,14 +24,18 @@ import org.bukkit.block.BlockFace;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.model.MaterialGroupRegistry;
 import com.wormhole_xtreme.wormhole.model.Stargate;
 import com.wormhole_xtreme.wormhole.model.Stargate3DShape;
+import com.wormhole_xtreme.wormhole.model.StargateManager;
 import com.wormhole_xtreme.wormhole.model.StargateShape;
+import com.wormhole_xtreme.wormhole.model.StargateYamlManager;
 import com.wormhole_xtreme.wormhole.model.StargateShapeLayer;
 import com.wormhole_xtreme.wormhole.model.StargateShapeRegistry;
 import com.wormhole_xtreme.wormhole.model.V3ShapeRegistry;
@@ -53,14 +57,20 @@ class SwitchRegenStoredGatesTest
 {
     private static final Path LEGACY = Paths.get("src/test/resources/shapes/legacy");
 
+    @org.junit.jupiter.api.io.TempDir
+    File dataFolder;
+
     private final Map<String, Material> placed = new HashMap<>();
     private final Map<String, StargateShape> versionTwoShapes = new HashMap<>();
     private World world;
+    private WormholeXTreme plugin;
 
     @BeforeEach
     void setUp() throws Exception
     {
-        PluginTestSupport.install(mock(WormholeXTreme.class));
+        plugin = mock(WormholeXTreme.class);
+        when(plugin.getDataFolder()).thenReturn(dataFolder);
+        PluginTestSupport.install(plugin);
         MaterialGroupRegistry.load(null);
         versionTwoShapes.clear();
         versionTwoShapes.putAll(StargateShapeRegistry.getStargateShapes());
@@ -71,6 +81,7 @@ class SwitchRegenStoredGatesTest
         // stubOnly: detection reads tens of thousands of blocks, and a recorded call each would fill a test JVM heap.
         world = mock(World.class, org.mockito.Mockito.withSettings().stubOnly());
         when(world.getName()).thenReturn("test");
+        when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
         when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(inv ->
             blockAt(inv.getArgument(0, Integer.class), inv.getArgument(1, Integer.class), inv.getArgument(2, Integer.class)));
@@ -82,6 +93,7 @@ class SwitchRegenStoredGatesTest
         V3ShapeRegistry.clear();
         StargateShapeRegistry.getStargateShapes().clear();
         StargateShapeRegistry.getStargateShapes().putAll(versionTwoShapes);
+        PluginTestSupport.forgetAllGates();
         PluginTestSupport.remove();
     }
 
@@ -203,21 +215,15 @@ class SwitchRegenStoredGatesTest
      * @param dhdType
      *            the DHD type loading gives it, or null for none stored
      */
-    @ParameterizedTest(name = "{0}")
-    @CsvSource({
-        "Standard,Standard,",
-        "Horizontal,Horizontal,",
-        "Large,Large,",
-        "Grand,Grand,",
-        "Massive,Massive,",
-        "StandardSignDial,Standard,Sign",
-        "HorizontalSignDial,Horizontal,Sign"})
-    void aGateStoredBy114RegeneratesToTheFittingsItHad(final String legacyName, final String ring, final String dhdType)
+    @ParameterizedTest(name = "{0} {3}, stored: {4}")
+    @MethodSource("storedGates")
+    void aGateStoredBy114RegeneratesToTheFittingsItHad(final String legacyName, final String ring, final String dhdType,
+        final BlockFace facing, final boolean throughStorage)
         throws Exception
     {
         final Stargate3DShape old = legacy(legacyName);
-        final Block button = build(old, BlockFace.SOUTH, 0, 64, 0);
-        final Stargate gate = StargateHelper.checkStargate(button, BlockFace.SOUTH, old);
+        final Block button = build(old, facing, 0, 64, 0);
+        Stargate gate = StargateHelper.checkStargate(button, facing, old);
         assertNotNull(gate, legacyName + " is detected the version 2 way from the blocks placed");
         final Map<String, String> before = fittings(gate);
         assertNotEquals("none", before.get("iris lever"), legacyName + " has an iris lever");
@@ -228,9 +234,70 @@ class SwitchRegenStoredGatesTest
             gate.setDhdType(dhdType);
         }
 
+        if (throughStorage)
+        {
+            gate = savedAndLoaded(gate, legacyName + facing);
+        }
+
         final GateRederivation.Outcome outcome = GateRederivation.rederive(gate);
 
         assertEquals(GateRederivation.Result.REDERIVED, outcome.result(), legacyName + " is found again");
         assertEquals(before, fittings(gate), legacyName + ": every fitting where it was");
+    }
+
+    /**
+     * The legacy importer recorded every gate as Standard. Standard is a ring now, only that ring is tried first, and 1.14
+     * went on to look for the shape the frame really is: so does this.
+     */
+    @org.junit.jupiter.api.Test
+    void aGateRecordedAsStandardThatIsReallyMinimalIsCorrectedAsIn114() throws Exception
+    {
+        final Stargate3DShape minimal = legacy("Minimal");
+        StargateShapeRegistry.getStargateShapes().put("Minimal", minimal);
+        final Block button = build(minimal, BlockFace.SOUTH, 0, 64, 0);
+        final Stargate gate = StargateHelper.checkStargate(button, BlockFace.SOUTH, minimal);
+        assertNotNull(gate, "Minimal is detected the version 2 way");
+        gate.setGateShape(V3ShapeRegistry.getRings().get("Standard"));
+        gate.setDhdType("Plain");
+
+        final GateRederivation.Outcome outcome = GateRederivation.rederive(gate);
+
+        assertEquals(GateRederivation.Result.REDERIVED, outcome.result());
+        assertEquals("Minimal", gate.getGateShapeName(), "the shape the frame actually is");
+        assertEquals("Standard", outcome.formerShape());
+    }
+
+    /** Every old shape and name, each facing, as it stands in memory and as read back from its gate file. */
+    static Stream<Arguments> storedGates()
+    {
+        final List<String[]> rows = List.of(new String[] {"Standard", "Standard", null}, new String[] {"Horizontal", "Horizontal", null},
+            new String[] {"Large", "Large", null}, new String[] {"Grand", "Grand", null}, new String[] {"Massive", "Massive", null},
+            new String[] {"StandardSignDial", "Standard", "Sign"}, new String[] {"HorizontalSignDial", "Horizontal", "Sign"});
+        final List<Arguments> out = new java.util.ArrayList<>();
+        for (final String[] row : rows)
+        {
+            for (final BlockFace facing : new BlockFace[] {BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST})
+            {
+                out.add(Arguments.of(row[0], row[1], row[2], facing, false));
+                out.add(Arguments.of(row[0], row[1], row[2], facing, true));
+            }
+        }
+        return out.stream();
+    }
+
+    /** The gate written to a gate file and read back, as a restart does it. */
+    private Stargate savedAndLoaded(final Stargate gate, final String name) throws Exception
+    {
+        gate.setGateName(name);
+        // The test world has no sign blocks to read, so detection did not mark the gate as a sign gate; a real one is.
+        gate.setGateSignPowered(gate.getGateDialSignBlock() != null);
+        StargateYamlManager.saveStargate(gate);
+        final org.bukkit.Server server = mock(org.bukkit.Server.class);
+        when(server.getWorld(org.mockito.ArgumentMatchers.anyString())).thenReturn(world);
+        StargateYamlManager.loadStargates(server);
+        final Stargate loaded = StargateManager.getStargate(name);
+        assertNotNull(loaded, name + " is read back: " + org.mockito.Mockito.mockingDetails(plugin).getInvocations().stream().filter(i -> i.getArguments().length > 0 && (i.getArguments()[0] == java.util.logging.Level.WARNING || i.getArguments()[0] == java.util.logging.Level.SEVERE)).map(i -> i.getArguments()[1] + " " + (i.getArguments().length > 2 ? String.valueOf(i.getArguments()[2]) : "")).collect(java.util.stream.Collectors.joining(" | ")));
+        assertEquals(fittings(gate), fittings(loaded), name + " is read back as it was saved");
+        return loaded;
     }
 }

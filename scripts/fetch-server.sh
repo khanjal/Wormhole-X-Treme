@@ -9,7 +9,7 @@ out="$3"
 ua="WormholeXTreme-boot-test (https://github.com/khanjal/Wormhole-X-Treme)"
 # Git Bash on Windows may have only python.
 py="$(command -v python3 || command -v python)"
-get() { curl -fsSL --retry 3 --retry-all-errors -A "$ua" "$@"; }
+get() { curl -fsSL --proto =https --proto-redir =https --retry 3 --retry-all-errors -A "$ua" "$@"; }
 mkdir -p "$(dirname "$out")"
 
 case "$kind" in

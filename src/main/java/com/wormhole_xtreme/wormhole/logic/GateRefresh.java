@@ -45,9 +45,13 @@ public final class GateRefresh
             return null;
         }
         // A version 3 gate is re-read by its own ring and DHD; a version 2 gate never falls through to them.
-        final Stargate fresh = DhdFirstDetection.isVersion3(existing)
-            ? DhdFirstDetection.redetectGate(existing, button, facing).gate()
-            : redetect(button, facing);
+        final boolean ring = DhdFirstDetection.isVersion3(existing);
+        Stargate fresh = ring ? DhdFirstDetection.redetectGate(existing, button, facing).gate() : redetect(button, facing);
+        if (ring && (fresh == null))
+        {
+            // As in 1.14: a gate the legacy importer recorded as Standard (now a ring) may really be another shape.
+            fresh = redetect(button, facing);
+        }
         if (fresh == null)
         {
             return null;

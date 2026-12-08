@@ -224,10 +224,10 @@ final class ShippedShapes
         if (retiredAny)
         {
             // Said on the start that retires them and never again: the files are gone from the folder after it.
-            WormholeXTreme.getThisPlugin().prettyLog(Level.WARNING, "The sign-dial gate shapes are no longer shipped. Building"
-                + " a sign gate is now governed by the permission wormhole.build-dhd.sign (default true), not by"
-                + " wormhole.build.standardsigndial or wormhole.build.horizontalsigndial. A rank that kept players from"
-                + " building sign gates by withholding those two needs wormhole.build-dhd.sign set to false.");
+            WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, "The sign-dial gate shapes are no longer shipped: a sign gate is"
+                + " now a ring with the Sign DHD type. Who may build and use them is unchanged: through 2.x the nodes"
+                + " wormhole.build.standardsigndial, wormhole.build.horizontalsigndial and the matching wormhole.use"
+                + " nodes still apply, and building with the Sign DHD also needs wormhole.build-dhd.sign (default true).");
         }
     }
 
@@ -390,10 +390,40 @@ final class ShippedShapes
     {
         for (final String name : editedLegacyCopies(directory, ringNames, shippedVersions()))
         {
-            WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                + " is an edited copy that keeps working as a legacy shape, with its DHD built in. "
-                + "Delete or rename it and restart to use this version's " + name + ".");
+            if (firstTimeFor(directory, name))
+            {
+                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                    + " is an edited copy that keeps working as a legacy shape, with its DHD built in, so this version's "
+                    + name + " was not installed over it. Delete or rename it and restart to use the new one.");
+            }
         }
+    }
+
+    /** The list of shapes already named in the log, so an edited file is spoken of once and not on every start. */
+    private static final String NOTED_FILE = ".noted";
+
+    /**
+     * Whether a shape has not been named in the log before, remembering that it now has been. A folder that cannot be
+     * written to is told every start, which is only noise.
+     */
+    private static boolean firstTimeFor(final File directory, final String name)
+    {
+        final Path noted = new File(directory, NOTED_FILE).toPath();
+        try
+        {
+            final List<String> seen = Files.isRegularFile(noted) ? Files.readAllLines(noted, StandardCharsets.UTF_8) : List.of();
+            if (seen.contains(name))
+            {
+                return false;
+            }
+            Files.writeString(noted, name + System.lineSeparator(), StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        }
+        catch (final IOException e)
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, "Could not note " + name, e);
+        }
+        return true;
     }
 
     /**
@@ -425,8 +455,14 @@ final class ShippedShapes
             }
             if (!shipped.contains(key + " " + onDisk))
             {
-                WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
-                    + " has been edited, so it was left as it is. Delete it and restart to get this version's.");
+                // An edited version 2 copy of a ring is spoken of by noteLegacyCopies, once; naming it here as well
+                // said the same thing twice on every start.
+                if (!(keyPrefix.isEmpty() && V3_RING_NAMES.contains(name) && isLegacyOnDisk(directory, name))
+                    && firstTimeFor(directory, name))
+                {
+                    WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
+                        + " has been edited, so it was left as it is. Delete it and restart to get this version's.");
+                }
                 return;
             }
             if (backup.isFile() && !shipped.contains(key + " "

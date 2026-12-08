@@ -47,12 +47,12 @@ class SwitchStoredGatesTest
     void setUp() throws Exception
     {
         PluginTestSupport.install(mock(WormholeXTreme.class));
-        world = mock(World.class);
+        world = mock(World.class, org.mockito.Mockito.withSettings().stubOnly());
         when(world.getName()).thenReturn("gw");
         when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
         when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(call ->
         {
-            final Block b = mock(Block.class);
+            final Block b = mock(Block.class, org.mockito.Mockito.withSettings().stubOnly());
             when(b.getX()).thenReturn(call.getArgument(0));
             when(b.getY()).thenReturn(call.getArgument(1));
             when(b.getZ()).thenReturn(call.getArgument(2));

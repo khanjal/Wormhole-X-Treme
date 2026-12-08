@@ -355,6 +355,24 @@ class RingBuildCommandTest
     }
 
     @Test
+    void aRefusedRingPreviewEndsAnEarlierChoiceForAnotherRing() throws Exception
+    {
+        loadRings();
+        try (MockedStatic<GatePreviews> previews = mockStatic(GatePreviews.class))
+        {
+            previews.when(() -> GatePreviews.showRing(any(), any(), any(), any(), anyInt()))
+                .thenReturn(GatePreviews.Shown.SHOWN, GatePreviews.Shown.OVER_LIMIT);
+
+            run("gate", "build", "Ring5");
+            assertEquals("Plain", StargateManager.getPlayerBuilderDhd(player), "the first preview stands");
+            run("gate", "build", "Standard");
+
+            assertNull(StargateManager.getPlayerBuilderDhd(player), "the refused one ends the earlier choice");
+            previews.verify(() -> GatePreviews.clearAll(player));
+        }
+    }
+
+    @Test
     void aPreviewOverTheLimitRemembersNoRingChoice() throws Exception
     {
         loadRings();

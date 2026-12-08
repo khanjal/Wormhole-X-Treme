@@ -179,8 +179,12 @@ class ShippedShapesTest
         Files.writeString(new File(dir, "Large.shape").toPath(), oldLarge() + "# my notes\n", StandardCharsets.UTF_8);
 
         ShippedShapes.updateUntouched(dir);
+        ShippedShapes.noteLegacyCopies(dir);
 
+        // Named once, by the one message that says why: an edited copy of a ring is the second method's to name.
         verify(WormholeXTreme.getThisPlugin()).prettyLog(eq(Level.INFO),
+            contains("Large.shape is an edited copy"));
+        verify(WormholeXTreme.getThisPlugin(), org.mockito.Mockito.never()).prettyLog(eq(Level.INFO),
             contains("Large.shape has been edited"));
     }
 

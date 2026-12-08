@@ -167,6 +167,23 @@ class SwitchUpgradeTest
     }
 
     @Test
+    void anEditedStandardIsNamedOnceInTotalNotTwiceAndNotOnEveryStart() throws Exception
+    {
+        aFolderAsRelease114LeftIt();
+        final Path standard = dir.toPath().resolve("Standard.shape");
+        Files.writeString(standard, text(standard) + "# my own note" + System.lineSeparator(), StandardCharsets.UTF_8);
+
+        for (int start = 0; start < 3; start++)
+        {
+            ShippedShapes.updateUntouched(dir);
+            ShippedShapes.retireUntouched(dir);
+            ShippedShapes.noteLegacyCopies(dir);
+        }
+
+        verify(plugin, times(1)).prettyLog(eq(Level.INFO), contains("Standard.shape"));
+    }
+
+    @Test
     void anEditedSignDialIsLeftWhereItIsAndKeepsWorkingAsALegacyShape() throws Exception
     {
         aFolderAsRelease114LeftIt();
@@ -218,28 +235,28 @@ class SwitchUpgradeTest
     }
 
     @Test
-    void theStartThatRetiresTheSignDialsWarnsOnceAboutTheNewSignPermissionAndNoLaterStartDoes() throws Exception
+    void theStartThatRetiresTheSignDialsSaysOnceThatTheirPermissionsAreUnchangedAndNoLaterStartDoes() throws Exception
     {
         aFolderAsRelease114LeftIt();
 
         ShippedShapes.updateUntouched(dir);
         ShippedShapes.retireUntouched(dir);
 
-        verify(plugin, times(1)).prettyLog(eq(Level.WARNING), contains("wormhole.build-dhd.sign"));
+        verify(plugin, times(1)).prettyLog(eq(Level.INFO), contains("a sign gate is now a ring with the Sign DHD type"));
 
         ShippedShapes.updateUntouched(dir);
         ShippedShapes.retireUntouched(dir);
 
-        verify(plugin, times(1)).prettyLog(eq(Level.WARNING), contains("wormhole.build-dhd.sign"));
+        verify(plugin, times(1)).prettyLog(eq(Level.INFO), contains("a sign gate is now a ring with the Sign DHD type"));
     }
 
     @Test
-    void aFolderWithNoSignDialToRetireGetsNoSuchWarning()
+    void aFolderWithNoSignDialToRetireGetsNoSuchNote()
     {
         ShippedShapes.updateUntouched(dir);
         ShippedShapes.retireUntouched(dir);
 
-        verify(plugin, never()).prettyLog(eq(Level.WARNING), contains("wormhole.build-dhd.sign"));
+        verify(plugin, never()).prettyLog(eq(Level.INFO), contains("a sign gate is now a ring with the Sign DHD type"));
     }
 
     @Test
