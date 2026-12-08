@@ -497,21 +497,79 @@ class GateSerializerTest
         assertEquals(65.66, s.getGateMinecartTeleportLocation().getY(), 1e-9);
     }
 
-    /** This fork's own records, version 8 (ordinals) and 9 (names), keep their one-block lift on load. */
+    private static Stargate gateArrivingAt(final World w, final double y)
+    {
+        final Stargate gate = minimalGate(w);
+        gate.setGatePlayerTeleportLocation(new Location(w, 65.5, y, 65.5));
+        gate.setGateMinecartTeleportLocation(new Location(w, 65.5, y, 65.5));
+        return gate;
+    }
+
+    private static void assertArrivesAt(final double y, final byte[] record, final World w)
+    {
+        final Stargate s = GateSerializer.parseVersionedData(record, w, "x", null);
+        assertEquals(y, s.getGatePlayerTeleportLocation().getY(), 1e-9);
+        assertEquals(y, s.getGateMinecartTeleportLocation().getY(), 1e-9);
+    }
+
+    /** This fork's own legacy v8 for a gate with no custom material: four ordinals of -1, Y saved minus one. */
     @Test
-    void thisForksOwnRecordsStillArriveOneBlockAboveWhatTheyStored()
+    void thisForksOwnLegacyVersion8WithNoMaterialsKeepsItsLift()
     {
         final World w = mockWorld();
-        final Stargate gate = minimalGate(w);
-        gate.setGatePlayerTeleportLocation(new Location(w, 65.5, 66.0, 65.5));
-        gate.setGateMinecartTeleportLocation(new Location(w, 65.5, 66.0, 65.5));
-        final byte[] v8 = GateSerializer.stargateToBinary(gate);
+        final byte[] legacy = GateSerializer.stargateToLegacyBinary(gateArrivingAt(w, 66.0));
+
+        assertEquals(8, legacy[0]);
+        assertArrivesAt(66.0, legacy, w);
+    }
+
+    /** A version 8 record with real ordinals, as this fork wrote it before v1.1 or the original plugin does. */
+    @Test
+    void aVersion8RecordWithOrdinalsKeepsItsLift()
+    {
+        final World w = mockWorld();
+        final byte[] ordinals = originalLayoutVersion8(GateSerializer.stargateToBinary(gateArrivingAt(w, 66.0)),
+            Material.LAPIS_BLOCK.ordinal(), Material.LAVA.ordinal(), -1, -1);
+
+        assertArrivesAt(66.0, ordinals, w);
+    }
+
+    @Test
+    void thisForksOwnVersion9KeepsItsLift()
+    {
+        final World w = mockWorld();
+        final Stargate gate = gateArrivingAt(w, 66.0);
         gate.setGateCustom(true);
         gate.setGateCustomStructureMaterial(Material.LAPIS_BLOCK);
-        final byte[] v9 = GateSerializer.stargateToBinary(gate);
 
-        assertEquals(66.0, GateSerializer.parseVersionedData(v8, w, "a", null).getGatePlayerTeleportLocation().getY(), 1e-9);
-        assertEquals(66.0, GateSerializer.parseVersionedData(v9, w, "b", null).getGatePlayerTeleportLocation().getY(), 1e-9);
+        assertEquals(9, GateSerializer.stargateToBinary(gate)[0]);
+        assertArrivesAt(66.0, GateSerializer.stargateToBinary(gate), w);
+    }
+
+    /** A legacy export read back by import puts the arrival point where it was. */
+    @Test
+    void anExportReadBackByImportKeepsTheArrivalPoint()
+    {
+        final World w = mockWorld();
+        final Stargate gate = gateArrivingAt(w, 66.0);
+
+        final Stargate back = GateSerializer.parseVersionedData(
+            GateSerializer.stargateToLegacyBinary(gate), w, "rt", null);
+
+        assertEquals(gate.getGatePlayerTeleportLocation().getY(), back.getGatePlayerTeleportLocation().getY(), 1e-9);
+        assertEquals(gate.getGateMinecartTeleportLocation().getY(), back.getGateMinecartTeleportLocation().getY(), 1e-9);
+    }
+
+    /** Dakto with a real material name (not just "null") also arrives at the Y it stored. */
+    @Test
+    void aDaktoRecordWithARealNameArrivesAtTheYItStored()
+    {
+        final World w = mockWorld();
+        final Stargate gate = gateArrivingAt(w, 66.0); // written as 65.0
+        gate.setGateCustom(true);
+        gate.setGateCustomStructureMaterial(Material.LAPIS_BLOCK);
+
+        assertArrivesAt(65.0, daktoLayoutVersion8(gate), w);
     }
 
     /**

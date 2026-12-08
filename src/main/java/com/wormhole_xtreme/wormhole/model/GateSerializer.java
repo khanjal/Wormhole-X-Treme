@@ -192,10 +192,11 @@ public final class GateSerializer
         final StargateNetwork network)
     {
         boolean byName;
+        boolean namePresent = false;
         try
         {
             final ByteBuffer trial = ByteBuffer.wrap(gateData, 1, gateData.length - 1);
-            readVersion8Or9(newGate(w, name, network), trial, w, true, true, false);
+            namePresent = readVersion8Or9(newGate(w, name, network), trial, w, true, true, false);
             byName = trial.remaining() == 0;
         }
         catch (final RuntimeException e)
@@ -205,9 +206,10 @@ public final class GateSerializer
 
         final Stargate s = newGate(w, name, network);
         final ByteBuffer byteBuff = ByteBuffer.wrap(gateData, 1, gateData.length - 1);
-        // Names under version 8 is only ever Dakto's writer, which keeps the arrival Y as it holds it
-        // in memory; this fork and the original write ordinals there (and this fork saves Y minus one).
-        readVersion8Or9(s, byteBuff, w, byName, false, byName);
+        // A name really present under version 8 is only ever Dakto's writer (a real name, or its text
+        // "null"), which keeps the arrival Y as it holds it in memory. Four "none" ordinals of -1 also
+        // fit the names layout exactly, but are this fork's own v8 record, which saves Y minus one.
+        readVersion8Or9(s, byteBuff, w, byName, false, byName && namePresent);
         warnIfBytesRemain(byteBuff);
         return s;
     }
@@ -461,8 +463,9 @@ public final class GateSerializer
      * @param arrivalYAsStored
      *            true for Dakto's record, whose arrival Y is already where a traveller stands; false
      *            for this fork's own, which saves the block under the feet and adds one back
+     * @return whether any custom material was stored as a name with text in it (a positive length)
      */
-    private static void readVersion8Or9(final Stargate s, final ByteBuffer byteBuff, final World w,
+    private static boolean readVersion8Or9(final Stargate s, final ByteBuffer byteBuff, final World w,
         final boolean materialsByName, final boolean quiet, final boolean arrivalYAsStored)
     {
         final byte[] blocArray = new byte[12];
@@ -472,12 +475,13 @@ public final class GateSerializer
         readFacingAndOrientation(s, byteBuff, arrivalYAsStored);
         readIrisAndLights(s, byteBuff);
         readRedstone(s, byteBuff, w, blocArray);
-        readCustom(s, byteBuff, materialsByName, quiet);
+        final boolean namePresent = readCustom(s, byteBuff, materialsByName, quiet);
 
         readBlockRun(byteBuff, w, blocArray, s.getGateStructureBlocks());
         readBlockRun(byteBuff, w, blocArray, s.getGatePortalBlocks());
         readWaves(byteBuff, w, blocArray, s.getGateLightBlocks());
         readWaves(byteBuff, w, blocArray, s.getGateWooshBlocks());
+        return namePresent;
     }
 
     /**
@@ -729,21 +733,26 @@ public final class GateSerializer
      *            whether materials are stored by name, which is true from version 9
      * @param quiet
      *            true for a trial read, which logs nothing
+     * @return whether a material was stored as a name with text in it
      */
-    private static void readCustom(final Stargate s, final ByteBuffer byteBuff, final boolean materialsByName,
+    private static boolean readCustom(final Stargate s, final ByteBuffer byteBuff, final boolean materialsByName,
         final boolean quiet)
     {
         s.setGateCustom(DataUtils.byteToBoolean(byteBuff.get()));
+        final int materialsStart = byteBuff.position();
         s.setGateCustomStructureMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "structure", quiet));
         s.setGateCustomPortalMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "portal", quiet));
         s.setGateCustomLightMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "light", quiet));
         s.setGateCustomIrisMaterial(readCustomMaterial(byteBuff, materialsByName, s.getGateName(), "iris", quiet));
+        // Four bare length fields are 16 bytes; anything more is a name with text in it.
+        final boolean namePresent = materialsByName && byteBuff.position() - materialsStart > 16;
         s.setGateCustomWooshTicks(byteBuff.getInt());
         s.setGateCustomLightTicks(byteBuff.getInt());
         s.setGateCustomWooshDepth(byteBuff.getInt());
         s.setGateCustomWooshDepthSquared(s.getGateCustomWooshDepth() >= 0
             ? s.getGateCustomWooshDepth() * s.getGateCustomWooshDepth()
             : -1);
+        return namePresent;
     }
 
     /**
