@@ -67,7 +67,8 @@ public final class ShapeAliases
             return Optional.empty();
         }
         // A custom DHD type with a dial sign is a sign DHD as much as Sign is: the old name stood for the sign gate.
-        final DhdShape loaded = V3ShapeRegistry.getDhds().get(dhdType);
+        final DhdShape loaded = V3ShapeRegistry.getDhds().entrySet().stream()
+            .filter(e -> e.getKey().equalsIgnoreCase(dhdType)).map(Map.Entry::getValue).findFirst().orElse(null);
         final String kind = ((loaded != null) && loaded.hasSign()) ? DhdTypes.SIGN : dhdType;
         return BY_NAME.entrySet().stream()
             .filter(e -> e.getValue().ring().equalsIgnoreCase(ring) && e.getValue().dhdType().equalsIgnoreCase(kind))

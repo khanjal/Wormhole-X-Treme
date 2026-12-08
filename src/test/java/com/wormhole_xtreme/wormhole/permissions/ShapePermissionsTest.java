@@ -126,6 +126,17 @@ class ShapePermissionsTest
     }
 
     @Test
+    void aRingGateWithNoStoredDhdTypeKeepsCheckingTheRingsNodeEvenIfSignPowered()
+    {
+        final Stargate legacy = ringGate("Standard", null);
+        legacy.setGateSignPowered(true);
+
+        assertFalse(ShapePermissions.mayUse(withheld("wormhole.use.standard"), legacy));
+        assertTrue(ShapePermissions.mayUse(withheld("wormhole.use.standardsigndial"), legacy));
+        assertTrue(ShapePermissions.mayBuild(playerWith("wormhole.build.standard"), legacy));
+    }
+
+    @Test
     void aSignGateOnTheStandardRingIsBuiltUnderTheOldNamesNodeAsIn114()
     {
         assertTrue(ShapePermissions.mayBuild(playerWith("wormhole.build.standardsigndial"), ringGate("Standard", "Sign")));

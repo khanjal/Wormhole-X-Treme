@@ -627,6 +627,17 @@ class ShapeV3GrammarTest
     }
 
     @Test
+    void aMisCasedCustomSignTypeIsStillASignTypeForTheOldNames() throws IOException
+    {
+        final File dhds = new File(tempDir, "dhd");
+        write(dhds, "Sign.shape", dhd());
+        V3ShapeRegistry.load(new File(tempDir, "gate"), dhds);
+
+        assertEquals("StandardSignDial", ShapeAliases.nameFor("Standard", "testsign").orElseThrow());
+        assertEquals("StandardSignDial", ShapeAliases.nameFor("Standard", "TestSign").orElseThrow());
+    }
+
+    @Test
     void theV3RegistryLoadsRingsAndDhdTypesFromTheirFolders() throws IOException
     {
         final File rings = new File(tempDir, "gate");

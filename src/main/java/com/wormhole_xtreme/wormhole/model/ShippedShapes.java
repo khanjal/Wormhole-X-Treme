@@ -388,9 +388,11 @@ final class ShippedShapes
      */
     static void noteLegacyCopies(final File directory, final List<String> ringNames)
     {
-        for (final String name : editedLegacyCopies(directory, ringNames, shippedVersions()))
+        final List<String> edited = editedLegacyCopies(directory, ringNames, shippedVersions());
+        ringNames.stream().filter(n -> !edited.contains(n)).forEach(n -> forget(directory, LEGACY_NOTE + n));
+        for (final String name : edited)
         {
-            if (firstTimeFor(directory, name))
+            if (firstTimeFor(directory, LEGACY_NOTE + name))
             {
                 WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
                     + " is an edited copy that keeps working as a legacy shape, with its DHD built in, so this version's "
@@ -406,6 +408,32 @@ final class ShippedShapes
      * Whether a shape has not been named in the log before, remembering that it now has been. A folder that cannot be
      * written to is told every start, which is only noise.
      */
+    private static final String LEGACY_NOTE = "legacy ";
+
+    private static final String EDITED_NOTE = "edited ";
+
+    /** Takes a name off the list, as its file is no longer what it was noted for, so a later edit is spoken of again. */
+    private static void forget(final File directory, final String name)
+    {
+        final Path noted = new File(directory, NOTED_FILE).toPath();
+        try
+        {
+            if (!Files.isRegularFile(noted))
+            {
+                return;
+            }
+            final List<String> seen = Files.readAllLines(noted, StandardCharsets.UTF_8);
+            if (seen.contains(name))
+            {
+                Files.write(noted, seen.stream().filter(n -> !n.equals(name)).toList(), StandardCharsets.UTF_8);
+            }
+        }
+        catch (final IOException e)
+        {
+            WormholeXTreme.getThisPlugin().prettyLog(Level.FINE, "Could not forget " + name, e);
+        }
+    }
+
     private static boolean firstTimeFor(final File directory, final String name)
     {
         final Path noted = new File(directory, NOTED_FILE).toPath();
@@ -449,6 +477,10 @@ final class ShippedShapes
         try
         {
             final String onDisk = hash(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+            if (onDisk.equals(hash(current)) || shipped.contains(key + " " + onDisk))
+            {
+                forget(directory, EDITED_NOTE + name);
+            }
             if (onDisk.equals(hash(current)))
             {
                 return;
@@ -458,7 +490,7 @@ final class ShippedShapes
                 // An edited version 2 copy of a ring is spoken of by noteLegacyCopies, once; naming it here as well
                 // said the same thing twice on every start.
                 if (!(keyPrefix.isEmpty() && V3_RING_NAMES.contains(name) && isLegacyOnDisk(directory, name))
-                    && firstTimeFor(directory, name))
+                    && firstTimeFor(directory, EDITED_NOTE + name))
                 {
                     WormholeXTreme.getThisPlugin().prettyLog(Level.INFO, GATE_SHAPE + name
                         + " has been edited, so it was left as it is. Delete it and restart to get this version's.");

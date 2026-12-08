@@ -195,7 +195,14 @@ public final class ShapePermissions
         {
             return shapeName;
         }
-        return com.wormhole_xtreme.wormhole.model.ShapeAliases.nameFor(shapeName, gate.getDhdType()).orElse(shapeName);
+        final String stored = gate.getStoredDhdType();
+        if ((stored == null) || stored.isEmpty())
+        {
+            // No DHD type on file, as for a gate the legacy importer recorded under the plain ring name: in 1.14 that
+            // checked the ring's node whatever the sign flag said, and the type inferred from it must not change that.
+            return shapeName;
+        }
+        return com.wormhole_xtreme.wormhole.model.ShapeAliases.nameFor(shapeName, stored).orElse(shapeName);
     }
 
     /** Whether a player holds the node of any shape loaded. */

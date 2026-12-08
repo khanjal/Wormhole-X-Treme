@@ -184,6 +184,30 @@ class SwitchUpgradeTest
     }
 
     @Test
+    void anEditAfterAnEarlierEditWasClearedAwayIsNamedAgain() throws Exception
+    {
+        aFolderAsRelease114LeftIt();
+        final Path standard = dir.toPath().resolve("Standard.shape");
+        Files.writeString(standard, text(standard) + "# my own note" + System.lineSeparator(), StandardCharsets.UTF_8);
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.retireUntouched(dir);
+        ShippedShapes.noteLegacyCopies(dir);
+
+        Files.delete(standard);
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.retireUntouched(dir);
+        Files.writeString(standard, ShippedShapes.bundled("Standard.shape"), StandardCharsets.UTF_8);
+        ShippedShapes.noteLegacyCopies(dir);
+        assertEquals(ShapeKind.RING, kindOf("Standard.shape"), "the shipped ring is back");
+
+        Files.writeString(standard, text(standard) + "# edited again" + System.lineSeparator(), StandardCharsets.UTF_8);
+        ShippedShapes.updateUntouched(dir);
+        ShippedShapes.noteLegacyCopies(dir);
+
+        verify(plugin, times(1)).prettyLog(eq(Level.INFO), contains("Standard.shape has been edited"));
+    }
+
+    @Test
     void anEditedSignDialIsLeftWhereItIsAndKeepsWorkingAsALegacyShape() throws Exception
     {
         aFolderAsRelease114LeftIt();
