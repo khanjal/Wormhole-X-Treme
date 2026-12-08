@@ -505,9 +505,9 @@ class GateSerializerTest
         return gate;
     }
 
-    private static void assertArrivesAt(final double y, final byte[] record, final World w)
+    private static void assertArrivesAt(final double y, final byte[] saved, final World w)
     {
-        final Stargate s = GateSerializer.parseVersionedData(record, w, "x", null);
+        final Stargate s = GateSerializer.parseVersionedData(saved, w, "x", null);
         assertEquals(y, s.getGatePlayerTeleportLocation().getY(), 1e-9);
         assertEquals(y, s.getGateMinecartTeleportLocation().getY(), 1e-9);
     }
