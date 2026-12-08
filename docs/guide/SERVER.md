@@ -493,7 +493,7 @@ Dakto's. `Large` matches neither (the original has none and Dakto's is a 13 by 7
 10), so a gate on it is skipped and named; a gate imported from Dakto's `Large` cannot be told from one built here, so
 it is skipped too. `Grand` and `Massive` have no older name and are skipped and named, with a sign or without one, as
 is any ring with a DHD of a custom type. `StandardSignDial` and `MinimalSignDial` in both older plugins have no cell for
-the iris lever this plugin added, and no sign dial has the redstone points, so those are lost and listed. A gate
+the iris lever this plugin added, and no older shape has a cell for the redstone points, so a gate's are lost and listed. A gate
 imported from an older database under a name this server has no shape of goes back under that name. Also counted: a
 DHD that stands away from its ring's own spot (the older plugins re-detect a gate from there and would not find it),
 one turned from the ring's facing, one whose place could not be checked because the gate's recorded blocks do not

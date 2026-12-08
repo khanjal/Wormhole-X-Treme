@@ -275,7 +275,7 @@ export.dropped.kind.owner-unknown: "owner whose name could not be found (written
 export.dropped.kind.owner-uuid: "owner's account id (the older format keeps the name only)"
 export.dropped.kind.dhd-apart: "DHD standing away from its ring's own spot (the older plugins re-detect a gate from there and would not find it)"
 export.dropped.kind.differs-in-dakto: "gate on a shape that is the original plugin's but not Dakto's (his Minimal puts the button a block nearer the entry cell); regenerate or rebuild it there"
-export.dropped.kind.fittings-lost: "fittings the older plugins' shape has no cell for (a sign dial's iris lever, redstone points); they are lost"
+export.dropped.kind.fittings-lost: "fittings the older plugins' shape has no cell for (a sign dial's iris lever, a gate's redstone points); they are lost"
 export.dropped.kind.fittings-moved: "fittings (iris lever, dial sign, name sign) not where the older plugins' shape has them; their re-detection will not find the gate whole"
 export.dropped.kind.dhd-unchecked: "DHD whose place against its ring could not be checked (the gate's recorded blocks do not cover the ring)"
 export.dropped.kind.dhd-turned: "DHD turned away from the ring's facing (the older format keeps one facing)"

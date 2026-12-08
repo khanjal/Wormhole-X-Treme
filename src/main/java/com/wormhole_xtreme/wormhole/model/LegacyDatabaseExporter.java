@@ -73,7 +73,8 @@ public final class LegacyDatabaseExporter
         DIFFERS_IN_DAKTO,
         /**
          * A fitting this fork added that the older plugins' shape has no cell for: the iris lever of a
-         * {@code StandardSignDial} or {@code MinimalSignDial}, and the redstone points of any sign dial.
+         * {@code StandardSignDial} or {@code MinimalSignDial}, and the redstone points of any gate (no older shape has
+         * a cell for them).
          */
         FITTINGS_LOST,
         /**
@@ -509,7 +510,7 @@ public final class LegacyDatabaseExporter
         final MatchesOlder matches = (written != null && isLoadedHere(written))
             ? LOADED_SHAPE_MATCHES.get(written.toLowerCase(java.util.Locale.ROOT)) : null;
         count(dropped, Dropped.DIFFERS_IN_DAKTO, matches != null && !matches.dakto());
-        count(dropped, Dropped.FITTINGS_LOST, written != null && ((gate.getGateIrisLeverBlock() != null
+        count(dropped, Dropped.FITTINGS_LOST, written != null && ((isPresent(gate.getGateIrisLeverBlock())
             && ("StandardSignDial".equals(written) || "MinimalSignDial".equals(written)))
             || gate.getGateRedstoneDialActivationBlock() != null || gate.getGateRedstoneSignActivationBlock() != null
             || gate.getGateRedstoneGateActivatedBlock() != null));
@@ -560,11 +561,20 @@ public final class LegacyDatabaseExporter
             || stands(gate.getGateNameBlockHolder(), expected.get("N"), hx, hy, hz, face, right, 0);
     }
 
+    /**
+     * A missing fitting is null only until the gate is saved: it is written as twelve zero bytes and read back as the
+     * block at 0,0,0, so that block is taken as absent.
+     */
+    private static boolean isPresent(final Block fitting)
+    {
+        return fitting != null && (fitting.getX() != 0 || fitting.getY() != 0 || fitting.getZ() != 0);
+    }
+
     /** True if a recorded fitting is somewhere other than the offset from the holder says; a missing one is not. */
     private static boolean stands(final Block fitting, final int[] offset, final int hx, final int hy, final int hz,
         final org.bukkit.block.BlockFace face, final org.bukkit.block.BlockFace right, final int outward)
     {
-        if (fitting == null || offset == null)
+        if (!isPresent(fitting) || offset == null)
         {
             return false;
         }

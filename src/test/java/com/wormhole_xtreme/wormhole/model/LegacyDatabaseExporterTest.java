@@ -738,9 +738,8 @@ class LegacyDatabaseExporterTest
     }
 
     /** Where a version 2 shape file puts the fittings of a gate whose holder stands at 100,64,200 facing north. */
-    private Stargate builtFromLegacyFile(final String name) throws Exception
+    private Stargate builtFromLegacyFile(final String name, final org.bukkit.block.BlockFace face) throws Exception
     {
-        final org.bukkit.block.BlockFace face = org.bukkit.block.BlockFace.NORTH;
         final Stargate3DShape shape = legacyShape(name);
         final int actLayer = shape.getShapeActivationLayer();
         final com.wormhole_xtreme.wormhole.logic.GateGrid grid = com.wormhole_xtreme.wormhole.logic.GateGrid.fromMarker(
@@ -773,9 +772,9 @@ class LegacyDatabaseExporterTest
     }
 
     /** A gate built from a shipped ring and DHD type, its holder at 100,64,200 facing north, fittings where they put them. */
-    private Stargate builtFromRingAndDhd(final String ringName, final String dhdName)
+    private Stargate builtFromRingAndDhd(final String ringName, final String dhdName,
+        final org.bukkit.block.BlockFace face)
     {
-        final org.bukkit.block.BlockFace face = org.bukkit.block.BlockFace.NORTH;
         final RingShape ring = V3ShapeRegistry.getRings().get(ringName);
         final DhdShape dhd = V3ShapeRegistry.getDhds().get(dhdName);
         final DhdShape.Marker a = dhd.getActivation();
@@ -864,7 +863,37 @@ class LegacyDatabaseExporterTest
         for (final String name : new String[] { "Standard", "StandardSignDial", "Minimal", "MinimalSignDial",
             "Horizontal", "HorizontalSignDial" })
         {
-            assertFalse(noted(builtFromLegacyFile(name), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED), name);
+            for (final org.bukkit.block.BlockFace face : FACINGS)
+            {
+                assertFalse(noted(builtFromLegacyFile(name, face), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED),
+                    name + " " + face);
+            }
+        }
+    }
+
+    /**
+     * A missing iris lever or name holder is written as twelve zero bytes and read back as the block at 0,0,0, never
+     * null, so a saved and reloaded gate with none must not count as moved or lost; a real lever still does.
+     */
+    @Test
+    void aGateWithNoIrisLeverOrNameHolderIsNotNotedAfterASaveAndReload() throws Exception
+    {
+        for (final String name : new String[] { "StandardSignDial", "HorizontalSignDial" })
+        {
+            final Stargate built = builtFromLegacyFile(name, org.bukkit.block.BlockFace.NORTH);
+            built.setGateWorld(world);
+            built.setGatePlayerTeleportLocation(new Location(world, 65.0, 70.0, 66.0));
+            built.setGateMinecartTeleportLocation(new Location(world, 75.0, 80.0, 76.0));
+            built.setGateIrisLeverBlock(null);
+            built.setGateNameBlockHolder(null);
+            final Stargate back = GateSerializer.parseVersionedData(GateSerializer.stargateToBinary(built), world,
+                "Gate", null);
+            assertFalse(noted(back, LegacyDatabaseExporter.Dropped.FITTINGS_MOVED), name);
+            assertFalse(noted(back, LegacyDatabaseExporter.Dropped.FITTINGS_LOST), name);
+            built.setGateIrisLeverBlock(world.getBlockAt(1, 2, 3));
+            final Stargate withLever = GateSerializer.parseVersionedData(GateSerializer.stargateToBinary(built), world,
+                "Gate", null);
+            assertTrue(noted(withLever, LegacyDatabaseExporter.Dropped.FITTINGS_MOVED), name);
         }
     }
 
@@ -872,7 +901,7 @@ class LegacyDatabaseExporterTest
     @Test
     void aFittingMovedAnywhereIsNoticed() throws Exception
     {
-        final Stargate gate = builtFromLegacyFile("HorizontalSignDial");
+        final Stargate gate = builtFromLegacyFile("HorizontalSignDial", org.bukkit.block.BlockFace.NORTH);
         gate.setGateIrisLeverBlock(world.getBlockAt(gate.getGateIrisLeverBlock().getX(),
             gate.getGateIrisLeverBlock().getY() - 1, gate.getGateIrisLeverBlock().getZ()));
         assertTrue(noted(gate, LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
@@ -885,8 +914,16 @@ class LegacyDatabaseExporterTest
         loadTheShippedRings();
         try
         {
-            assertTrue(noted(builtFromRingAndDhd("Horizontal", "Plain"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
-            assertTrue(noted(builtFromRingAndDhd("Horizontal", "Sign"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
+            for (final org.bukkit.block.BlockFace face : FACINGS)
+            {
+                assertTrue(noted(builtFromRingAndDhd("Horizontal", "Plain", face), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED),
+                    face.toString());
+            }
+            for (final org.bukkit.block.BlockFace face : FACINGS)
+            {
+                assertTrue(noted(builtFromRingAndDhd("Horizontal", "Sign", face), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED),
+                    face.toString());
+            }
         }
         finally
         {
@@ -901,8 +938,16 @@ class LegacyDatabaseExporterTest
         loadTheShippedRings();
         try
         {
-            assertFalse(noted(builtFromRingAndDhd("Standard", "Plain"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
-            assertFalse(noted(builtFromRingAndDhd("Standard", "Sign"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
+            for (final org.bukkit.block.BlockFace face : FACINGS)
+            {
+                assertFalse(noted(builtFromRingAndDhd("Standard", "Plain", face), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED),
+                    face.toString());
+            }
+            for (final org.bukkit.block.BlockFace face : FACINGS)
+            {
+                assertFalse(noted(builtFromRingAndDhd("Standard", "Sign", face), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED),
+                    face.toString());
+            }
         }
         finally
         {
@@ -910,7 +955,7 @@ class LegacyDatabaseExporterTest
         }
     }
 
-    /** The older sign dials have no redstone points, so a gate that has one loses it and says so. */
+    /** No older shape has a cell for the redstone points, so a gate that has one loses it and says so. */
     @Test
     void redstonePointsOnASignDialAreListedAsLost()
     {
