@@ -482,17 +482,22 @@ What does not carry over, and is listed after each export rather than dropped si
   name only). Each is counted.
 
 **Exporting 2.0 gates.** A gate on a ring is written under the older name of its ring and DHD type: `Standard` and
-`Horizontal` as themselves, with a `Sign` DHD as `StandardSignDial` and `HorizontalSignDial`. Those four match the
-original plugin's and Dakto's shape files cell for cell. `Minimal` and `MinimalSignDial` match the original's but not
-Dakto's (his activation cell is a block nearer the entry cell, and he adds a name sign), so they are written for the
-original and listed as gates to regenerate or rebuild in Dakto's. `Large` is neither: the original has none and
-Dakto's is a 13 by 7 ring where this plugin's is 10 by 10, so a gate on it is skipped and named, as is a `Large`,
-`Grand` or `Massive` with a sign or a DHD of a custom type. `StandardSignDial` and `MinimalSignDial` in both older
-plugins have no cell for the iris lever this plugin added, so one on such a gate is lost and listed. A gate imported
-from an older database under a name this server has no shape of goes back under that name. Also counted: a DHD that
-stands away from its ring's own spot (the older plugins re-detect a gate from there and would not find it), one
-turned from the ring's facing, one whose place could not be checked because the gate's recorded blocks do not cover
-its ring, and more than one DHD (not possible before a later 2.0 piece).
+`Horizontal` as themselves, with a `Sign` DHD as `StandardSignDial` and `HorizontalSignDial`. The shapes match the
+original plugin's and Dakto's files cell for cell (a gate built before 2.0 on one of them keeps its fittings where
+the file has them). A gate built in 2.0 from a ring and a DHD type has the DHD type's fittings, and the older
+plugins' re-detection will not find them: a `Horizontal` has its iris lever under the button where theirs has it beside
+it, so every 2.0 `Horizontal` is listed as having fittings moved; a `Standard` has them in the same places and is not.
+`Minimal` and `MinimalSignDial` match the original's but not Dakto's (his activation cell is a block nearer the entry
+cell, and he adds a name sign), so they are written for the original and listed as gates to regenerate or rebuild in
+Dakto's. `Large` matches neither (the original has none and Dakto's is a 13 by 7 ring where this plugin's is 10 by
+10), so a gate on it is skipped and named; a gate imported from Dakto's `Large` cannot be told from one built here, so
+it is skipped too. `Grand` and `Massive` have no older name and are skipped and named, with a sign or without one, as
+is any ring with a DHD of a custom type. `StandardSignDial` and `MinimalSignDial` in both older plugins have no cell for
+the iris lever this plugin added, and no sign dial has the redstone points, so those are lost and listed. A gate
+imported from an older database under a name this server has no shape of goes back under that name. Also counted: a
+DHD that stands away from its ring's own spot (the older plugins re-detect a gate from there and would not find it),
+one turned from the ring's facing, one whose place could not be checked because the gate's recorded blocks do not
+cover its ring, and more than one DHD (not possible before a later 2.0 piece).
 
 Importing the export again with `gate import` gives back the gates that came in that way.
 

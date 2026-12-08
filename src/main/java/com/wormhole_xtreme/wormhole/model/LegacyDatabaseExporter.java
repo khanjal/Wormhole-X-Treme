@@ -56,6 +56,8 @@ public final class LegacyDatabaseExporter
      * The shapes the older plugins can name. A gate on any other shape is skipped rather than
      * written under a name those plugins would not find. Matched case-insensitively, as they do.
      */
+    // Pegasus and Destiny are kept from the first export, but neither older plugin's repository ships a shape of
+    // either name (checked in piece 8); a gate under them can only have come in by import.
     private static final List<String> KNOWN_SHAPES = List.of("Standard", "Large", "Small", "Super",
         "Minimal", "Horizontal", "StandardSignDial", "LargeSignDial", "SmallSignDial",
         "SuperSignDial", "MinimalSignDial", "HorizontalSignDial", "Pegasus", "Destiny");
@@ -69,8 +71,16 @@ public final class LegacyDatabaseExporter
         DHD_APART,
         /** A gate on a shape that is the original plugin's but not Dakto's ({@code Minimal}, {@code MinimalSignDial}). */
         DIFFERS_IN_DAKTO,
-        /** An iris lever on a sign dial that the older plugins' sign dials have no cell for. */
-        IRIS_LEVER_LOST,
+        /**
+         * A fitting this fork added that the older plugins' shape has no cell for: the iris lever of a
+         * {@code StandardSignDial} or {@code MinimalSignDial}, and the redstone points of any sign dial.
+         */
+        FITTINGS_LOST,
+        /**
+         * A fitting (iris lever, dial sign, name sign) that is not where the older plugins' shape of that name has it,
+         * as on a gate built from a ring and a DHD type, whose fittings stand where the DHD type puts them.
+         */
+        FITTINGS_MOVED,
         /** A gate whose recorded blocks do not cover its ring, so where its DHD stands against the ring could not be checked. */
         DHD_UNCHECKED,
         /** A DHD turned away from its ring's facing: the older format keeps one facing for the gate. */
@@ -396,7 +406,7 @@ public final class LegacyDatabaseExporter
     /**
      * Compared cell for cell in every frame, portal, entry, activation, dial and name-sign cell, against this fork's
      * 1.14 files. The light order, the woosh and the iris and redstone cells this fork added are not compared (the one
-     * place an added iris cell matters, a sign dial's, is listed as {@link Dropped#IRIS_LEVER_LOST}). {@code Minimal}
+     * place an added iris cell matters, a sign dial's, is listed as {@link Dropped#FITTINGS_LOST}). {@code Minimal}
      * and {@code MinimalSignDial} are the original's cell for cell but not Dakto's: his stand the activation cell a
      * block nearer the entry cell and add a name sign. {@code Large} is not here: the original has none and Dakto's
      * is a 13 by 7 ring where this fork's is 10 by 10, so it matches neither.
@@ -459,7 +469,8 @@ public final class LegacyDatabaseExporter
         if (isLoadedHere(known) && !LOADED_SHAPE_MATCHES.containsKey(known.toLowerCase(java.util.Locale.ROOT)))
         {
             return new ExportShape(null, "this server's " + known
-                + " is neither the original plugin's shape of that name nor Dakto's");
+                + " is neither the original plugin's shape of that name nor Dakto's (a gate imported from Dakto's cannot"
+                + " be told from one built on this server's, so it is left out too)");
         }
         return new ExportShape(known, null);
     }
@@ -498,14 +509,69 @@ public final class LegacyDatabaseExporter
         final MatchesOlder matches = (written != null && isLoadedHere(written))
             ? LOADED_SHAPE_MATCHES.get(written.toLowerCase(java.util.Locale.ROOT)) : null;
         count(dropped, Dropped.DIFFERS_IN_DAKTO, matches != null && !matches.dakto());
-        count(dropped, Dropped.IRIS_LEVER_LOST, written != null && gate.getGateIrisLeverBlock() != null
-            && ("StandardSignDial".equals(written) || "MinimalSignDial".equals(written)));
+        count(dropped, Dropped.FITTINGS_LOST, written != null && ((gate.getGateIrisLeverBlock() != null
+            && ("StandardSignDial".equals(written) || "MinimalSignDial".equals(written)))
+            || gate.getGateRedstoneDialActivationBlock() != null || gate.getGateRedstoneSignActivationBlock() != null
+            || gate.getGateRedstoneGateActivatedBlock() != null));
+        count(dropped, Dropped.FITTINGS_MOVED, written != null && fittingsMoved(gate, written));
         final DhdSpot spot = dhdSpot(gate);
         count(dropped, Dropped.DHD_APART, spot == DhdSpot.APART);
         count(dropped, Dropped.DHD_UNCHECKED, spot == DhdSpot.UNKNOWN);
         count(dropped, Dropped.DHD_TURNED, spot != DhdSpot.NOT_A_RING_GATE && gate.getDhdFacing() != null
             && gate.getDhdFacing() != gate.getGateFacing());
         count(dropped, Dropped.EXTRA_DHDS, gate.getDhds().size() > 1);
+    }
+
+    /**
+     * Where the older plugins' shape of each name has its fittings, as {layers further in, rows up, columns along the grid's right, which count from the shape's right edge}
+     * from the {@code :A} cell (read from the 1.14 files, which the original plugin's match; the tests check this table
+     * against them). A name is absent where its shape has no such cell.
+     */
+    static final Map<String, Map<String, int[]>> OLDER_FITTINGS = Map.of(
+        "standard", Map.of("N", new int[] { -3, 1, 5 }, "IA", new int[] { 0, -1, 0 }),
+        "standardsigndial", Map.of("N", new int[] { -3, 1, 5 }, "D", new int[] { 0, 0, -1 }, "IA", new int[] { 0, -1, 0 }),
+        "minimal", Map.of("IA", new int[] { 0, -1, 0 }),
+        "minimalsigndial", Map.of("D", new int[] { 0, 0, -1 }, "IA", new int[] { 0, -1, 0 }),
+        "horizontal", Map.of("N", new int[] { 0, 0, -1 }, "IA", new int[] { 0, 0, -2 }),
+        "horizontalsigndial", Map.of("N", new int[] { -1, 0, 1 }, "D", new int[] { 0, 0, -1 }, "IA", new int[] { 0, 0, -2 }));
+
+    /**
+     * Whether any fitting the gate recorded (iris lever, dial sign, name sign) stands somewhere other than the older
+     * plugins' shape of this name puts it, measured from the DHD's holder. A gate built from a version 2 shape of that
+     * name has them where the shape says, so none is moved; one built from a ring and a DHD type has the DHD type's
+     * (the iris lever under the button, not beside it).
+     */
+    static boolean fittingsMoved(final Stargate gate, final String written)
+    {
+        final Map<String, int[]> expected = OLDER_FITTINGS.get(written.toLowerCase(java.util.Locale.ROOT));
+        final Block button = gate.getGateDialLeverBlock();
+        final org.bukkit.block.BlockFace face = gate.getDhdBorneFacing();
+        if (expected == null || button == null || face == null)
+        {
+            return false;
+        }
+        final org.bukkit.block.BlockFace right = com.wormhole_xtreme.wormhole.utils.WorldUtils
+            .getPerpendicularRightDirection(face);
+        final int hx = button.getX() - face.getModX();
+        final int hy = button.getY() - face.getModY();
+        final int hz = button.getZ() - face.getModZ();
+        return stands(gate.getGateIrisLeverBlock(), expected.get("IA"), hx, hy, hz, face, right, 1)
+            || stands(gate.getGateDialSignBlock(), expected.get("D"), hx, hy, hz, face, right, 1)
+            || stands(gate.getGateNameBlockHolder(), expected.get("N"), hx, hy, hz, face, right, 0);
+    }
+
+    /** True if a recorded fitting is somewhere other than the offset from the holder says; a missing one is not. */
+    private static boolean stands(final Block fitting, final int[] offset, final int hx, final int hy, final int hz,
+        final org.bukkit.block.BlockFace face, final org.bukkit.block.BlockFace right, final int outward)
+    {
+        if (fitting == null || offset == null)
+        {
+            return false;
+        }
+        final int layers = offset[0] + outward;
+        return fitting.getX() != hx + (layers * face.getModX()) + (offset[2] * right.getModX())
+            || fitting.getY() != hy + offset[1]
+            || fitting.getZ() != hz + (layers * face.getModZ()) + (offset[2] * right.getModZ());
     }
 
     /** Where a gate's DHD stands against its ring's own {@code :DHD} spot. */

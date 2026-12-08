@@ -466,7 +466,8 @@ class LegacyDatabaseExporterTest
             assertEquals("its ring \"Large\" with a Sign DHD has no name the older plugins know", large.refusal());
             final LegacyDatabaseExporter.ExportShape plain = LegacyDatabaseExporter.exportShape(ringGate("Large", "Plain"));
             assertNull(plain.name());
-            assertEquals("this server's Large is neither the original plugin's shape of that name nor Dakto's", plain.refusal());
+            assertEquals("this server's Large is neither the original plugin's shape of that name nor Dakto's (a gate imported"
+                + " from Dakto's cannot be told from one built on this server's, so it is left out too)", plain.refusal());
             assertNull(LegacyDatabaseExporter.exportShape(ringGate("Standard", "Fancy")).name(),
                 "a custom DHD type has no older name either");
         }
@@ -531,13 +532,13 @@ class LegacyDatabaseExporterTest
                     new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
                 LegacyDatabaseExporter.countDropped(gate, "n", dropped);
                 assertEquals("Standard".equals(ring) ? 1 : null,
-                    dropped.get(LegacyDatabaseExporter.Dropped.IRIS_LEVER_LOST), ring);
+                    dropped.get(LegacyDatabaseExporter.Dropped.FITTINGS_LOST), ring);
             }
             final Stargate noLever = ringGate("Standard", "Sign");
             final java.util.Map<LegacyDatabaseExporter.Dropped, Integer> none =
                 new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
             LegacyDatabaseExporter.countDropped(noLever, "n", none);
-            assertNull(none.get(LegacyDatabaseExporter.Dropped.IRIS_LEVER_LOST));
+            assertNull(none.get(LegacyDatabaseExporter.Dropped.FITTINGS_LOST));
         }
         finally
         {
@@ -706,6 +707,264 @@ class LegacyDatabaseExporterTest
             gate.setDhdFacing(FACINGS[2]);
             LegacyDatabaseExporter.countDropped(gate, "n", dropped);
             assertEquals(1, dropped.get(LegacyDatabaseExporter.Dropped.DHD_TURNED));
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    private static final String LEGACY = "src/test/resources/shapes/legacy/";
+
+    private static Stargate3DShape legacyShape(final String name) throws Exception
+    {
+        return new Stargate3DShape(Files.readAllLines(new File(LEGACY + name + ".shape").toPath(),
+            StandardCharsets.UTF_8).toArray(new String[0]));
+    }
+
+    private Block at(final int[] xyz)
+    {
+        return world.getBlockAt(xyz[0], xyz[1], xyz[2]);
+    }
+
+    private static int[] cell(final com.wormhole_xtreme.wormhole.logic.GateGrid grid, final int layer, final int[] pos)
+    {
+        return new int[] { grid.x(layer, pos[2]), grid.y(pos[1]), grid.z(layer, pos[2]) };
+    }
+
+    private static int[] plus(final int[] xyz, final org.bukkit.block.BlockFace face)
+    {
+        return new int[] { xyz[0] + face.getModX(), xyz[1] + face.getModY(), xyz[2] + face.getModZ() };
+    }
+
+    /** Where a version 2 shape file puts the fittings of a gate whose holder stands at 100,64,200 facing north. */
+    private Stargate builtFromLegacyFile(final String name) throws Exception
+    {
+        final org.bukkit.block.BlockFace face = org.bukkit.block.BlockFace.NORTH;
+        final Stargate3DShape shape = legacyShape(name);
+        final int actLayer = shape.getShapeActivationLayer();
+        final com.wormhole_xtreme.wormhole.logic.GateGrid grid = com.wormhole_xtreme.wormhole.logic.GateGrid.fromMarker(
+            actLayer, shape.getShapeLayers().get(actLayer).getLayerActivationPosition(), 100, 64, 200, face);
+        final Stargate gate = new Stargate();
+        gate.setGateShapeName(name);
+        gate.setGateFacing(face);
+        gate.setGateDialLeverBlock(at(plus(new int[] { 100, 64, 200 }, face)));
+        for (int layer = 1; layer < shape.getShapeLayers().size(); layer++)
+        {
+            final StargateShapeLayer l = shape.getShapeLayers().get(layer);
+            if (l == null)
+            {
+                continue;
+            }
+            if (l.getLayerIrisActivationPosition().length >= 3)
+            {
+                gate.setGateIrisLeverBlock(at(plus(cell(grid, layer, l.getLayerIrisActivationPosition()), face)));
+            }
+            if (l.getLayerDialSignPosition().length >= 3)
+            {
+                gate.setGateDialSignBlock(at(plus(cell(grid, layer, l.getLayerDialSignPosition()), face)));
+            }
+            if (l.getLayerNameSignPosition().length >= 3)
+            {
+                gate.setGateNameBlockHolder(at(cell(grid, layer, l.getLayerNameSignPosition())));
+            }
+        }
+        return gate;
+    }
+
+    /** A gate built from a shipped ring and DHD type, its holder at 100,64,200 facing north, fittings where they put them. */
+    private Stargate builtFromRingAndDhd(final String ringName, final String dhdName)
+    {
+        final org.bukkit.block.BlockFace face = org.bukkit.block.BlockFace.NORTH;
+        final RingShape ring = V3ShapeRegistry.getRings().get(ringName);
+        final DhdShape dhd = V3ShapeRegistry.getDhds().get(dhdName);
+        final DhdShape.Marker a = dhd.getActivation();
+        final com.wormhole_xtreme.wormhole.logic.GateGrid dhdGrid =
+            com.wormhole_xtreme.wormhole.logic.GateGrid.fromMarker(a.layer(), a.position(), 100, 64, 200, face);
+        final com.wormhole_xtreme.wormhole.logic.GateGrid ringGrid = com.wormhole_xtreme.wormhole.logic.GateGrid
+            .fromMarker(ring.getDhdLayer(), ring.getDhdPosition(), 100, 64, 200, face);
+        final Stargate gate = new Stargate();
+        gate.setGateShapeName(ringName);
+        gate.setDhdType(dhdName);
+        gate.setGateFacing(face);
+        gate.setGateDialLeverBlock(at(plus(new int[] { 100, 64, 200 }, face)));
+        dhd.getIrisLever().ifPresent(m ->
+            gate.setGateIrisLeverBlock(at(plus(cell(dhdGrid, m.layer(), m.position()), face))));
+        dhd.getDialSign().ifPresent(m ->
+            gate.setGateDialSignBlock(at(plus(cell(dhdGrid, m.layer(), m.position()), face))));
+        for (int layer = 1; layer < ring.getShapeLayers().size(); layer++)
+        {
+            final StargateShapeLayer l = ring.getShapeLayers().get(layer);
+            if (l != null && l.getLayerNameSignPosition().length >= 3)
+            {
+                gate.setGateNameBlockHolder(at(cell(ringGrid, layer, l.getLayerNameSignPosition())));
+            }
+        }
+        return gate;
+    }
+
+    private static boolean noted(final Stargate gate, final LegacyDatabaseExporter.Dropped kind)
+    {
+        final java.util.Map<LegacyDatabaseExporter.Dropped, Integer> dropped =
+            new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
+        LegacyDatabaseExporter.countDropped(gate, "n", dropped);
+        return dropped.get(kind) != null;
+    }
+
+    /** The table of where the older shapes have their fittings is what the frozen 1.14 files say. */
+    @Test
+    void theOlderFittingsTableIsWhatTheLegacyFilesSay() throws Exception
+    {
+        for (final String name : new String[] { "Standard", "StandardSignDial", "Minimal", "MinimalSignDial",
+            "Horizontal", "HorizontalSignDial" })
+        {
+            final Stargate3DShape shape = legacyShape(name);
+            final int actLayer = shape.getShapeActivationLayer();
+            final int[] a = shape.getShapeLayers().get(actLayer).getLayerActivationPosition();
+            final java.util.Map<String, int[]> found = new java.util.HashMap<>();
+            for (int layer = 1; layer < shape.getShapeLayers().size(); layer++)
+            {
+                final StargateShapeLayer l = shape.getShapeLayers().get(layer);
+                if (l == null)
+                {
+                    continue;
+                }
+                found.putAll(offsetsOf(l, layer, actLayer, a));
+            }
+            final java.util.Map<String, int[]> table = LegacyDatabaseExporter.OLDER_FITTINGS.get(name.toLowerCase());
+            assertEquals(found.keySet(), table.keySet(), name);
+            for (final String marker : found.keySet())
+            {
+                assertArrayEquals(found.get(marker), table.get(marker), name + " " + marker);
+            }
+        }
+    }
+
+    private static java.util.Map<String, int[]> offsetsOf(final StargateShapeLayer l, final int layer,
+        final int actLayer, final int[] a)
+    {
+        final java.util.Map<String, int[]> out = new java.util.HashMap<>();
+        final int[][] positions = { l.getLayerIrisActivationPosition(), l.getLayerDialSignPosition(),
+            l.getLayerNameSignPosition() };
+        final String[] names = { "IA", "D", "N" };
+        for (int i = 0; i < names.length; i++)
+        {
+            if (positions[i].length >= 3)
+            {
+                out.put(names[i], new int[] { layer - actLayer, positions[i][1] - a[1], positions[i][2] - a[2] });
+            }
+        }
+        return out;
+    }
+
+    /** A gate built from a 1.14 file has its fittings where that file says, so nothing is moved. */
+    @Test
+    void aGateBuiltFromAnOlderFileHasNoFittingsMoved() throws Exception
+    {
+        for (final String name : new String[] { "Standard", "StandardSignDial", "Minimal", "MinimalSignDial",
+            "Horizontal", "HorizontalSignDial" })
+        {
+            assertFalse(noted(builtFromLegacyFile(name), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED), name);
+        }
+    }
+
+    /** A fitting moved by a block is noticed, in the gate built from the older file. */
+    @Test
+    void aFittingMovedAnywhereIsNoticed() throws Exception
+    {
+        final Stargate gate = builtFromLegacyFile("HorizontalSignDial");
+        gate.setGateIrisLeverBlock(world.getBlockAt(gate.getGateIrisLeverBlock().getX(),
+            gate.getGateIrisLeverBlock().getY() - 1, gate.getGateIrisLeverBlock().getZ()));
+        assertTrue(noted(gate, LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
+    }
+
+    /** A 2.0 Horizontal has the DHD type's fittings, the iris lever under the button, where the older one has it beside. */
+    @Test
+    void aHorizontalBuiltFromARingAndADhdHasItsFittingsMoved()
+    {
+        loadTheShippedRings();
+        try
+        {
+            assertTrue(noted(builtFromRingAndDhd("Horizontal", "Plain"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
+            assertTrue(noted(builtFromRingAndDhd("Horizontal", "Sign"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A 2.0 Standard has them where the older one does, so it is not noted. */
+    @Test
+    void aStandardBuiltFromARingAndADhdHasNoFittingsMoved()
+    {
+        loadTheShippedRings();
+        try
+        {
+            assertFalse(noted(builtFromRingAndDhd("Standard", "Plain"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
+            assertFalse(noted(builtFromRingAndDhd("Standard", "Sign"), LegacyDatabaseExporter.Dropped.FITTINGS_MOVED));
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** The older sign dials have no redstone points, so a gate that has one loses it and says so. */
+    @Test
+    void redstonePointsOnASignDialAreListedAsLost()
+    {
+        loadTheShippedRings();
+        try
+        {
+            final Stargate gate = ringGate("Horizontal", "Sign");
+            assertFalse(noted(gate, LegacyDatabaseExporter.Dropped.FITTINGS_LOST));
+            gate.setGateRedstoneGateActivatedBlock(world.getBlockAt(1, 2, 3));
+            assertTrue(noted(gate, LegacyDatabaseExporter.Dropped.FITTINGS_LOST));
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** The holder is checked against coordinates worked out by hand from Standard.shape's :DHD (layer 4, row 1 up, column 5 of 7 from the left, so column 1 from the right). */
+    @Test
+    void theStandardRingsDhdSpotIsWhereTheFileSaysInHardCodedCoordinates()
+    {
+        loadTheShippedRings();
+        try
+        {
+            // Ring origin 100,64,200 facing north: layer 4 is 3 blocks north (z 197), column 1 is 1 east (x 101), row 1 is y 65.
+            final Stargate gate = builtRingGate("Standard", org.bukkit.block.BlockFace.NORTH, 0, 0, 0);
+            assertEquals(101, gate.getGateDialLeverBlock().getX());
+            assertEquals(65, gate.getGateDialLeverBlock().getY());
+            assertEquals(196, gate.getGateDialLeverBlock().getZ(), "the button is on the holder's north face");
+            assertEquals(LegacyDatabaseExporter.DhdSpot.AT_SPOT, LegacyDatabaseExporter.dhdSpot(gate));
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A {@code Grand} or {@code Massive} has no older name, with a Plain DHD as with a sign, and is listed. */
+    @Test
+    void grandAndMassiveAreLeftOutAndListed() throws Exception
+    {
+        loadTheShippedRings();
+        try
+        {
+            for (final String ring : new String[] { "Grand", "Massive" })
+            {
+                StargateManager.getAllGatesUnsorted().forEach(StargateManager::removeStargate);
+                assertTrue(!legacyDatabase().exists() || legacyDatabase().delete());
+                importedGate("Gate-" + ring, ring);
+                final LegacyDatabaseExporter.Result out = LegacyDatabaseExporter.export();
+                assertEquals(0, out.getExported());
+                assertEquals("Gate-" + ring + ": its shape \"" + ring + "\" is not one the older plugins know",
+                    out.getSkipped().get(0));
+            }
         }
         finally
         {
