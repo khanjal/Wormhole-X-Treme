@@ -67,6 +67,10 @@ public final class LegacyDatabaseExporter
         OWNER_UUID, OWNER_UNKNOWN,
         /** A DHD that does not stand at its ring's own spot: the older plugins re-detect from it and would not find the gate. */
         DHD_APART,
+        /** A gate on a shape that is the original plugin's but not Dakto's ({@code Minimal}, {@code MinimalSignDial}). */
+        DIFFERS_IN_DAKTO,
+        /** An iris lever on a sign dial that the older plugins' sign dials have no cell for. */
+        IRIS_LEVER_LOST,
         /** A gate whose recorded blocks do not cover its ring, so where its DHD stands against the ring could not be checked. */
         DHD_UNCHECKED,
         /** A DHD turned away from its ring's facing: the older format keeps one facing for the gate. */
@@ -380,14 +384,30 @@ public final class LegacyDatabaseExporter
     }
 
     /**
-     * The names whose shape files match this fork's, cell for cell in every frame, portal, entry, activation and dial
-     * cell (checked against Dakto's {@code resources/GateShapes}, see the plan's "What was verified"). The light order,
-     * the woosh and the redstone and iris cells this fork added are not geometry the older plugins read. {@code Large}
-     * is not here: this fork's is a 10 by 10 ring and Dakto's a 13 by 7 one. {@code Minimal} and {@code MinimalSignDial}
-     * are not here: their activation and dial cells stand a block from where Dakto's do.
+     * Whether this fork's shape of a name is the one an older plugin ships under it.
+     *
+     * @param original
+     *            the original plugin's ({@code Wormhole-X-Treme/Wormhole-X-Treme}, {@code GateShapes/3d})
+     * @param dakto
+     *            Dakto's ({@code Daktoo/Wormhole-X-Treme}, {@code resources/GateShapes})
      */
-    private static final Set<String> SAME_AS_THEIRS = Set.of("standard", "horizontal", "standardsigndial",
-        "horizontalsigndial");
+    record MatchesOlder(boolean original, boolean dakto) {}
+
+    /**
+     * Compared cell for cell in every frame, portal, entry, activation, dial and name-sign cell, against this fork's
+     * 1.14 files. The light order, the woosh and the iris and redstone cells this fork added are not compared (the one
+     * place an added iris cell matters, a sign dial's, is listed as {@link Dropped#IRIS_LEVER_LOST}). {@code Minimal}
+     * and {@code MinimalSignDial} are the original's cell for cell but not Dakto's: his stand the activation cell a
+     * block nearer the entry cell and add a name sign. {@code Large} is not here: the original has none and Dakto's
+     * is a 13 by 7 ring where this fork's is 10 by 10, so it matches neither.
+     */
+    private static final Map<String, MatchesOlder> LOADED_SHAPE_MATCHES = Map.of(
+        "standard", new MatchesOlder(true, true),
+        "horizontal", new MatchesOlder(true, true),
+        "standardsigndial", new MatchesOlder(true, true),
+        "horizontalsigndial", new MatchesOlder(true, true),
+        "minimal", new MatchesOlder(true, false),
+        "minimalsigndial", new MatchesOlder(true, false));
 
     /**
      * The shape name a gate is written under, and why not if it has none.
@@ -403,7 +423,8 @@ public final class LegacyDatabaseExporter
      * Never a name an older plugin would load as a different shape. A gate on a ring is written under the older name of
      * its ring and DHD type ({@code Standard} + {@code Sign} is {@code StandardSignDial}) where there is one and that
      * shape is the same as this fork's. A shape this server has loaded under a name that is also an older plugin's is
-     * written only if it is one of the names proven the same; otherwise the gate is left out and the reason listed. A
+     * written if it matches at least one of the two plugins' (see {@link #LOADED_SHAPE_MATCHES}; {@link Dropped#DIFFERS_IN_DAKTO}
+     * lists the gates the other would misread); a shape that matches neither is left out and the reason listed. A
      * name this server has no shape of came in from an older plugin's database (the importer keeps it) and goes back
      * under the name it came with.
      */
@@ -435,9 +456,10 @@ public final class LegacyDatabaseExporter
         {
             return new ExportShape(null, null);
         }
-        if (isLoadedHere(known) && !SAME_AS_THEIRS.contains(known.toLowerCase(java.util.Locale.ROOT)))
+        if (isLoadedHere(known) && !LOADED_SHAPE_MATCHES.containsKey(known.toLowerCase(java.util.Locale.ROOT)))
         {
-            return new ExportShape(null, "this server's " + known + " is not the shape the older plugins call " + known);
+            return new ExportShape(null, "this server's " + known
+                + " is neither the original plugin's shape of that name nor Dakto's");
         }
         return new ExportShape(known, null);
     }
@@ -472,6 +494,12 @@ public final class LegacyDatabaseExporter
         count(dropped, Dropped.DIAL_SIGN_TARGET, gate.getGateDialSignTargetName() != null);
         count(dropped, Dropped.OWNER_UUID, isUuid(gate.getGateOwner()));
         count(dropped, Dropped.OWNER_UNKNOWN, isUuid(gate.getGateOwner()) && (name == null));
+        final String written = exportShape(gate).name();
+        final MatchesOlder matches = (written != null && isLoadedHere(written))
+            ? LOADED_SHAPE_MATCHES.get(written.toLowerCase(java.util.Locale.ROOT)) : null;
+        count(dropped, Dropped.DIFFERS_IN_DAKTO, matches != null && !matches.dakto());
+        count(dropped, Dropped.IRIS_LEVER_LOST, written != null && gate.getGateIrisLeverBlock() != null
+            && ("StandardSignDial".equals(written) || "MinimalSignDial".equals(written)));
         final DhdSpot spot = dhdSpot(gate);
         count(dropped, Dropped.DHD_APART, spot == DhdSpot.APART);
         count(dropped, Dropped.DHD_UNCHECKED, spot == DhdSpot.UNKNOWN);

@@ -452,8 +452,8 @@ class LegacyDatabaseExporterTest
     }
 
     /**
-     * This fork's {@code Large} is a 10 by 10 ring and Dakto's is 13 by 7, so a {@code Large} is never written under the
-     * name an older plugin would load as another shape, with a sign or without one.
+     * This fork's {@code Large} is a 10 by 10 ring, the original plugin has none and Dakto's is 13 by 7, so it matches
+     * neither and is never written, with a sign or without one.
      */
     @Test
     void largeIsNeverWrittenUnderTheOlderPluginsName()
@@ -466,7 +466,7 @@ class LegacyDatabaseExporterTest
             assertEquals("its ring \"Large\" with a Sign DHD has no name the older plugins know", large.refusal());
             final LegacyDatabaseExporter.ExportShape plain = LegacyDatabaseExporter.exportShape(ringGate("Large", "Plain"));
             assertNull(plain.name());
-            assertEquals("this server's Large is not the shape the older plugins call Large", plain.refusal());
+            assertEquals("this server's Large is neither the original plugin's shape of that name nor Dakto's", plain.refusal());
             assertNull(LegacyDatabaseExporter.exportShape(ringGate("Standard", "Fancy")).name(),
                 "a custom DHD type has no older name either");
         }
@@ -477,27 +477,71 @@ class LegacyDatabaseExporterTest
     }
 
     /**
-     * {@code Minimal} and {@code MinimalSignDial} stand a block from where Dakto's do (the activation and dial cells), so
-     * a loaded version 2 {@code Minimal} is left out and listed, while a name this server has no shape of is the older
-     * plugin's own and goes back as it came.
+     * {@code Minimal} is the original plugin's cell for cell and not Dakto's (his {@code :A} is a cell nearer the entry
+     * cell, and he adds a name sign), so it is written as 1.14 wrote it and the gate is counted as one Dakto's plugin
+     * would misread. The same for {@code MinimalSignDial}; {@code Standard} matches both and is not counted.
      */
     @Test
-    void aLoadedMinimalIsLeftOutButAnImportedOneGoesBack()
+    void aLoadedMinimalIsWrittenAndNotedAsDifferentInDakto()
     {
         V3ShapeRegistry.clear();
-        assertEquals("Minimal", LegacyDatabaseExporter.exportShape(ringGate("Minimal", "Plain")).name());
-        final StargateShape minimal = new StargateShape();
-        minimal.setShapeName("Minimal");
-        StargateShapeRegistry.getStargateShapes().put("Minimal", minimal);
+        for (final String name : new String[] { "Minimal", "MinimalSignDial", "Standard" })
+        {
+            final StargateShape shape = new StargateShape();
+            shape.setShapeName(name);
+            StargateShapeRegistry.getStargateShapes().put(name, shape);
+        }
         try
         {
-            final LegacyDatabaseExporter.ExportShape out = LegacyDatabaseExporter.exportShape(ringGate("Minimal", "Plain"));
-            assertNull(out.name());
-            assertEquals("this server's Minimal is not the shape the older plugins call Minimal", out.refusal());
+            for (final String name : new String[] { "Minimal", "MinimalSignDial", "Standard" })
+            {
+                final Stargate gate = ringGate(name, "Plain");
+                assertEquals(name, LegacyDatabaseExporter.exportShape(gate).name());
+                final java.util.Map<LegacyDatabaseExporter.Dropped, Integer> dropped =
+                    new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
+                LegacyDatabaseExporter.countDropped(gate, "n", dropped);
+                assertEquals(name.startsWith("Minimal") ? 1 : null,
+                    dropped.get(LegacyDatabaseExporter.Dropped.DIFFERS_IN_DAKTO), name);
+            }
         }
         finally
         {
-            StargateShapeRegistry.getStargateShapes().remove("Minimal");
+            for (final String name : new String[] { "Minimal", "MinimalSignDial", "Standard" })
+            {
+                StargateShapeRegistry.getStargateShapes().remove(name);
+            }
+        }
+    }
+
+    /**
+     * A sign dial's iris lever has no cell in either older plugin's {@code StandardSignDial} or {@code MinimalSignDial}
+     * (this fork added {@code :IA} to a frame cell), so it is lost and listed; {@code HorizontalSignDial} has one in both.
+     */
+    @Test
+    void anIrisLeverOnASignDialIsListedAsLost()
+    {
+        loadTheShippedRings();
+        try
+        {
+            for (final String ring : new String[] { "Standard", "Horizontal" })
+            {
+                final Stargate gate = ringGate(ring, "Sign");
+                gate.setGateIrisLeverBlock(world.getBlockAt(1, 2, 3));
+                final java.util.Map<LegacyDatabaseExporter.Dropped, Integer> dropped =
+                    new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
+                LegacyDatabaseExporter.countDropped(gate, "n", dropped);
+                assertEquals("Standard".equals(ring) ? 1 : null,
+                    dropped.get(LegacyDatabaseExporter.Dropped.IRIS_LEVER_LOST), ring);
+            }
+            final Stargate noLever = ringGate("Standard", "Sign");
+            final java.util.Map<LegacyDatabaseExporter.Dropped, Integer> none =
+                new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
+            LegacyDatabaseExporter.countDropped(noLever, "n", none);
+            assertNull(none.get(LegacyDatabaseExporter.Dropped.IRIS_LEVER_LOST));
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
         }
     }
 

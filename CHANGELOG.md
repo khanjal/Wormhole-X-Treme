@@ -93,8 +93,8 @@ Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the D
 
 **Export:**
 
-- `/wormhole export sqlite` writes a ring with a `Sign` DHD under its older paired name (`Standard` as `StandardSignDial`); a `Large`, `Grand` or `Massive` with a sign, a custom DHD type, a `Large` and a `Minimal` are left out and listed, because the older plugins read those names as other shapes.
-- The export now also lists gates whose DHD stands away from the ring's own spot, is turned from its facing, or could not be checked.
+- `/wormhole export sqlite` writes a ring with a `Sign` DHD under its older paired name (`Standard` as `StandardSignDial`); a `Large`, which neither the original plugin nor Dakto's shares, a `Large`, `Grand` or `Massive` with a sign, and a custom DHD type are left out and listed. `Minimal` and `MinimalSignDial` are the original plugin's but not Dakto's, so they are written and listed as gates to rebuild there.
+- The export now also lists gates whose DHD stands away from the ring's own spot, is turned from its facing, or could not be checked, and an iris lever on a sign dial, which neither older plugin has a cell for.
 
 ### For server admins
 
