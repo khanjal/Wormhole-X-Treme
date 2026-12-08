@@ -456,6 +456,65 @@ class GateSerializerTest
     }
 
     /**
+     * A record as Dakto's own writer lays it out: version 8, each absent material the text "null".
+     * The arrival Y is whatever the gate's arrival Y minus one is, as this fork writes it; a test
+     * that cares about Y sets the gate's arrival so the stored value is the one it wants.
+     */
+    private static byte[] daktoRecordWithNullMaterials(final Stargate gate)
+    {
+        final byte[] plain = GateSerializer.stargateToBinary(gate);
+        final int at = materialsOffset();
+        final byte[] nullText = "null".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        final ByteBuffer b = ByteBuffer.allocate(plain.length - 16 + 4 * (4 + nullText.length));
+        b.put(plain, 0, at);
+        for (int i = 0; i < 4; i++)
+        {
+            b.putInt(nullText.length);
+            b.put(nullText);
+        }
+        b.put(plain, at + 16, plain.length - at - 16);
+        final byte[] dakto = b.array();
+        dakto[0] = 8;
+        return dakto;
+    }
+
+    /**
+     * Dakto stores the arrival Y as it keeps it in memory (the air block's Y plus 0.66) and reads it
+     * back unchanged (StargateHelper.java, Daktoo/Wormhole-X-Treme). This fork saves the block under
+     * the feet and adds a block on load, so a Dakto record must not get that block.
+     */
+    @Test
+    void aDaktoRecordArrivesAtTheYItStored()
+    {
+        final World w = mockWorld();
+        final Stargate gate = minimalGate(w);
+        gate.setGatePlayerTeleportLocation(new Location(w, 65.5, 66.66, 65.5)); // written as 65.66
+        gate.setGateMinecartTeleportLocation(new Location(w, 65.5, 66.66, 65.5));
+
+        final Stargate s = GateSerializer.parseVersionedData(daktoRecordWithNullMaterials(gate), w, "d", null);
+
+        assertEquals(65.66, s.getGatePlayerTeleportLocation().getY(), 1e-9);
+        assertEquals(65.66, s.getGateMinecartTeleportLocation().getY(), 1e-9);
+    }
+
+    /** This fork's own records, version 8 (ordinals) and 9 (names), keep their one-block lift on load. */
+    @Test
+    void thisForksOwnRecordsStillArriveOneBlockAboveWhatTheyStored()
+    {
+        final World w = mockWorld();
+        final Stargate gate = minimalGate(w);
+        gate.setGatePlayerTeleportLocation(new Location(w, 65.5, 66.0, 65.5));
+        gate.setGateMinecartTeleportLocation(new Location(w, 65.5, 66.0, 65.5));
+        final byte[] v8 = GateSerializer.stargateToBinary(gate);
+        gate.setGateCustom(true);
+        gate.setGateCustomStructureMaterial(Material.LAPIS_BLOCK);
+        final byte[] v9 = GateSerializer.stargateToBinary(gate);
+
+        assertEquals(66.0, GateSerializer.parseVersionedData(v8, w, "a", null).getGatePlayerTeleportLocation().getY(), 1e-9);
+        assertEquals(66.0, GateSerializer.parseVersionedData(v9, w, "b", null).getGatePlayerTeleportLocation().getY(), 1e-9);
+    }
+
+    /**
      * Dakto's own writer (StargateHelper.stargatetoBinary, materialNameBytes) stores an absent
      * material as the four-byte text "null", not a zero length. Every gate that is not custom has
      * four of them, so a real Dakto database must read as "none" without a warning per field.
@@ -468,19 +527,7 @@ class GateSerializerTest
         try
         {
             final World w = mockWorld();
-            final byte[] plain = GateSerializer.stargateToBinary(gateWithBlocks(w));
-            final int at = materialsOffset();
-            final byte[] nullText = "null".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            final ByteBuffer b = ByteBuffer.allocate(plain.length - 16 + 4 * (4 + nullText.length));
-            b.put(plain, 0, at);
-            for (int i = 0; i < 4; i++)
-            {
-                b.putInt(nullText.length);
-                b.put(nullText);
-            }
-            b.put(plain, at + 16, plain.length - at - 16);
-            final byte[] dakto = b.array();
-            dakto[0] = 8;
+            final byte[] dakto = daktoRecordWithNullMaterials(gateWithBlocks(w));
 
             final Stargate s = GateSerializer.parseVersionedData(dakto, w, "dakto", null);
 

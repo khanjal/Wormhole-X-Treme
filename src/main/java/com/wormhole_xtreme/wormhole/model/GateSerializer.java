@@ -168,7 +168,7 @@ public final class GateSerializer
         }
         else if (s.getLoadedVersion() == 9)
         {
-            readVersion8Or9(s, byteBuff, w, true, false);
+            readVersion8Or9(s, byteBuff, w, true, false, false);
             warnIfBytesRemain(byteBuff);
             return s;
         }
@@ -195,7 +195,7 @@ public final class GateSerializer
         try
         {
             final ByteBuffer trial = ByteBuffer.wrap(gateData, 1, gateData.length - 1);
-            readVersion8Or9(newGate(w, name, network), trial, w, true, true);
+            readVersion8Or9(newGate(w, name, network), trial, w, true, true, false);
             byName = trial.remaining() == 0;
         }
         catch (final RuntimeException e)
@@ -205,7 +205,9 @@ public final class GateSerializer
 
         final Stargate s = newGate(w, name, network);
         final ByteBuffer byteBuff = ByteBuffer.wrap(gateData, 1, gateData.length - 1);
-        readVersion8Or9(s, byteBuff, w, byName, false);
+        // Names under version 8 is only ever Dakto's writer, which keeps the arrival Y as it holds it
+        // in memory; this fork and the original write ordinals there (and this fork saves Y minus one).
+        readVersion8Or9(s, byteBuff, w, byName, false, byName);
         warnIfBytesRemain(byteBuff);
         return s;
     }
@@ -412,7 +414,7 @@ public final class GateSerializer
         final String faceName = new String(strBytes, StandardCharsets.UTF_8);
         s.setGateFacing(BlockFace.valueOf(faceName));
 
-        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing());
+        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing(), 1.0);
     }
 
     /**
@@ -456,15 +458,18 @@ public final class GateSerializer
      *            whether the custom materials are names (version 9, and Dakto's version 8) or ordinals
      * @param quiet
      *            true for a trial read, which logs nothing and leaves the dial sign alone
+     * @param arrivalYAsStored
+     *            true for Dakto's record, whose arrival Y is already where a traveller stands; false
+     *            for this fork's own, which saves the block under the feet and adds one back
      */
     private static void readVersion8Or9(final Stargate s, final ByteBuffer byteBuff, final World w,
-        final boolean materialsByName, final boolean quiet)
+        final boolean materialsByName, final boolean quiet, final boolean arrivalYAsStored)
     {
         final byte[] blocArray = new byte[12];
 
         readAnchors(s, byteBuff, w, blocArray);
         readSignAndTarget(s, byteBuff, w, blocArray, true, quiet);
-        readFacingAndOrientation(s, byteBuff);
+        readFacingAndOrientation(s, byteBuff, arrivalYAsStored);
         readIrisAndLights(s, byteBuff);
         readRedstone(s, byteBuff, w, blocArray);
         readCustom(s, byteBuff, materialsByName, quiet);
@@ -597,7 +602,8 @@ public final class GateSerializer
      * @param s
      *            the gate being built, already carrying its teleport locations
      */
-    private static void readFacingAndOrientation(final Stargate s, final ByteBuffer byteBuff)
+    private static void readFacingAndOrientation(final Stargate s, final ByteBuffer byteBuff,
+        final boolean arrivalYAsStored)
     {
         final int facingSize = byteBuff.getInt();
         final byte[] strBytes = sized(byteBuff, facingSize);
@@ -605,8 +611,9 @@ public final class GateSerializer
         final String faceName = new String(strBytes, StandardCharsets.UTF_8);
         s.setGateFacing(BlockFace.valueOf(faceName));
 
-        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing());
-        orientArrival(s.getGateMinecartTeleportLocation(), s.getGateFacing());
+        final double lift = arrivalYAsStored ? 0.0 : 1.0;
+        orientArrival(s.getGatePlayerTeleportLocation(), s.getGateFacing(), lift);
+        orientArrival(s.getGateMinecartTeleportLocation(), s.getGateFacing(), lift);
     }
 
     /**
@@ -616,10 +623,12 @@ public final class GateSerializer
      *            the saved location, moved in place
      * @param facing
      *            the way the gate faces
+     * @param lift
+     *            blocks to raise it, one for this fork's own records and none for Dakto's
      */
-    private static void orientArrival(final Location arrival, final BlockFace facing)
+    private static void orientArrival(final Location arrival, final BlockFace facing, final double lift)
     {
-        arrival.setY(arrival.getY() + 1.0);
+        arrival.setY(arrival.getY() + lift);
         arrival.setYaw(WorldUtils.getDegreesFromBlockFace(facing));
         arrival.setPitch(0);
     }
