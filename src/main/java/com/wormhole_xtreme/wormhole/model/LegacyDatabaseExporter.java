@@ -556,9 +556,10 @@ public final class LegacyDatabaseExporter
         final int hx = button.getX() - face.getModX();
         final int hy = button.getY() - face.getModY();
         final int hz = button.getZ() - face.getModZ();
-        return stands(gate.getGateIrisLeverBlock(), expected.get("IA"), hx, hy, hz, face, right, 1)
-            || stands(gate.getGateDialSignBlock(), expected.get("D"), hx, hy, hz, face, right, 1)
-            || stands(gate.getGateNameBlockHolder(), expected.get("N"), hx, hy, hz, face, right, 0);
+        final int[] holder = { hx, hy, hz };
+        return stands(gate.getGateIrisLeverBlock(), expected.get("IA"), holder, face, right, 1)
+            || stands(gate.getGateDialSignBlock(), expected.get("D"), holder, face, right, 1)
+            || stands(gate.getGateNameBlockHolder(), expected.get("N"), holder, face, right, 0);
     }
 
     /**
@@ -571,13 +572,16 @@ public final class LegacyDatabaseExporter
     }
 
     /** True if a recorded fitting is somewhere other than the offset from the holder says; a missing one is not. */
-    private static boolean stands(final Block fitting, final int[] offset, final int hx, final int hy, final int hz,
+    private static boolean stands(final Block fitting, final int[] offset, final int[] holder,
         final org.bukkit.block.BlockFace face, final org.bukkit.block.BlockFace right, final int outward)
     {
         if (!isPresent(fitting) || offset == null)
         {
             return false;
         }
+        final int hx = holder[0];
+        final int hy = holder[1];
+        final int hz = holder[2];
         final int layers = offset[0] + outward;
         return fitting.getX() != hx + (layers * face.getModX()) + (offset[2] * right.getModX())
             || fitting.getY() != hy + offset[1]
