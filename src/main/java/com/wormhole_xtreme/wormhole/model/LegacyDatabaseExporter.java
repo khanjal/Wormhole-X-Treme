@@ -67,6 +67,10 @@ public final class LegacyDatabaseExporter
         OWNER_UUID, OWNER_UNKNOWN,
         /** A DHD that does not stand at its ring's own spot: the older plugins re-detect from it and would not find the gate. */
         DHD_APART,
+        /** A gate whose recorded blocks do not cover its ring, so where its DHD stands against the ring could not be checked. */
+        DHD_UNCHECKED,
+        /** A DHD turned away from its ring's facing: the older format keeps one facing for the gate. */
+        DHD_TURNED,
         /** DHDs beyond the first: the older format holds one dial button per gate. */
         EXTRA_DHDS
     }
@@ -376,6 +380,16 @@ public final class LegacyDatabaseExporter
     }
 
     /**
+     * The names whose shape files match this fork's, cell for cell in every frame, portal, entry, activation and dial
+     * cell (checked against Dakto's {@code resources/GateShapes}, see the plan's "What was verified"). The light order,
+     * the woosh and the redstone and iris cells this fork added are not geometry the older plugins read. {@code Large}
+     * is not here: this fork's is a 10 by 10 ring and Dakto's a 13 by 7 one. {@code Minimal} and {@code MinimalSignDial}
+     * are not here: their activation and dial cells stand a block from where Dakto's do.
+     */
+    private static final Set<String> SAME_AS_THEIRS = Set.of("standard", "horizontal", "standardsigndial",
+        "horizontalsigndial");
+
+    /**
      * The shape name a gate is written under, and why not if it has none.
      *
      * @param name
@@ -386,32 +400,53 @@ public final class LegacyDatabaseExporter
     record ExportShape(String name, String refusal) {}
 
     /**
-     * A gate on a version 3 ring is written under the older name of its ring and DHD type: a ring with a Plain DHD under
-     * the ring's own name, a ring with a Sign DHD under its paired name ({@code Standard} + {@code Sign} is
-     * {@code StandardSignDial}). A ring and type with no older name (a {@code Large} with a sign, a custom DHD type) is
-     * left out and named, as an unknown shape is. Every other gate, and any gate on a version 2 shape, keeps the name it has.
+     * Never a name an older plugin would load as a different shape. A gate on a ring is written under the older name of
+     * its ring and DHD type ({@code Standard} + {@code Sign} is {@code StandardSignDial}) where there is one and that
+     * shape is the same as this fork's. A shape this server has loaded under a name that is also an older plugin's is
+     * written only if it is one of the names proven the same; otherwise the gate is left out and the reason listed. A
+     * name this server has no shape of came in from an older plugin's database (the importer keeps it) and goes back
+     * under the name it came with.
      */
     static ExportShape exportShape(final Stargate gate)
     {
         final String shapeName = gate.getGateShapeName();
-        if (shapeName == null || V3ShapeRegistry.getRings().keySet().stream().noneMatch(shapeName::equalsIgnoreCase))
+        final boolean ring = shapeName != null
+            && V3ShapeRegistry.getRings().keySet().stream().anyMatch(shapeName::equalsIgnoreCase);
+        String name = shapeName;
+        if (ring)
         {
-            return new ExportShape(canonicalShape(shapeName), null);
+            final String type = gate.getDhdType();
+            if (DhdTypes.SIGN.equalsIgnoreCase(type))
+            {
+                name = ShapeAliases.nameFor(shapeName, type).orElse(null);
+            }
+            else if (!DhdTypes.PLAIN.equalsIgnoreCase(type))
+            {
+                name = null;
+            }
+            if (name == null)
+            {
+                return new ExportShape(null, "its ring \"" + shapeName + "\" with a " + type
+                    + " DHD has no name the older plugins know");
+            }
         }
-        final String type = gate.getDhdType();
-        if (DhdTypes.PLAIN.equalsIgnoreCase(type))
+        final String known = canonicalShape(name);
+        if (known == null)
         {
-            return new ExportShape(canonicalShape(shapeName), null);
+            return new ExportShape(null, null);
         }
-        final String older = DhdTypes.SIGN.equalsIgnoreCase(type)
-            ? ShapeAliases.nameFor(shapeName, type).map(LegacyDatabaseExporter::canonicalShape).orElse(null)
-            : null;
-        if (older != null)
+        if (isLoadedHere(known) && !SAME_AS_THEIRS.contains(known.toLowerCase(java.util.Locale.ROOT)))
         {
-            return new ExportShape(older, null);
+            return new ExportShape(null, "this server's " + known + " is not the shape the older plugins call " + known);
         }
-        return new ExportShape(null, "its ring \"" + shapeName + "\" with a " + type
-            + " DHD has no name the older plugins know");
+        return new ExportShape(known, null);
+    }
+
+    /** Whether a shape of this name is loaded here, as a version 2 shape or a ring. */
+    private static boolean isLoadedHere(final String name)
+    {
+        return StargateShapeRegistry.getStargateShapes().keySet().stream().anyMatch(name::equalsIgnoreCase)
+            || V3ShapeRegistry.getRings().keySet().stream().anyMatch(name::equalsIgnoreCase);
     }
 
     /** @return the shape under the name the older plugins use, or null if they have none of that name */
@@ -427,7 +462,7 @@ public final class LegacyDatabaseExporter
         return null;
     }
 
-    private static void countDropped(final Stargate gate, final String name, final Map<Dropped, Integer> dropped)
+    static void countDropped(final Stargate gate, final String name, final Map<Dropped, Integer> dropped)
     {
         count(dropped, Dropped.USE_COST, gate.getGateUseCost() != null);
         count(dropped, Dropped.DIAL_SPIN, gate.getGateDialSpin() != null);
@@ -437,38 +472,54 @@ public final class LegacyDatabaseExporter
         count(dropped, Dropped.DIAL_SIGN_TARGET, gate.getGateDialSignTargetName() != null);
         count(dropped, Dropped.OWNER_UUID, isUuid(gate.getGateOwner()));
         count(dropped, Dropped.OWNER_UNKNOWN, isUuid(gate.getGateOwner()) && (name == null));
-        count(dropped, Dropped.DHD_APART, dhdIsApart(gate));
+        final DhdSpot spot = dhdSpot(gate);
+        count(dropped, Dropped.DHD_APART, spot == DhdSpot.APART);
+        count(dropped, Dropped.DHD_UNCHECKED, spot == DhdSpot.UNKNOWN);
+        count(dropped, Dropped.DHD_TURNED, spot != DhdSpot.NOT_A_RING_GATE && gate.getDhdFacing() != null
+            && gate.getDhdFacing() != gate.getGateFacing());
         count(dropped, Dropped.EXTRA_DHDS, gate.getDhds().size() > 1);
     }
 
+    /** Where a gate's DHD stands against its ring's own {@code :DHD} spot. */
+    enum DhdSpot
+    {
+        /** Not a gate on a ring, or a ring with no spot, or a gate with no DHD: nothing to say. */
+        NOT_A_RING_GATE,
+        AT_SPOT,
+        APART,
+        /** The gate's recorded blocks do not cover its ring, so no verdict is safe. */
+        UNKNOWN
+    }
+
     /**
-     * Whether the gate's DHD stands somewhere other than its ring's own {@code :DHD} spot. A gate that cannot be laid on
-     * its ring, or a ring that names no spot, is not said to be apart: nothing is known.
+     * Whether the gate's DHD stands at its ring's {@code :DHD} spot. The ring is laid on the gate's recorded blocks
+     * (nothing is read from the world, so an unloaded chunk changes nothing); the holder is the stored button less the
+     * way it faces. Per gate that is the frame cells times the recorded blocks, in two facings, each a set lookup:
+     * about 45,000 lookups for a {@code Massive}, so 1,000 of them cost in the order of a second on the main thread,
+     * which the export already holds for its writes. Only a gate that has a ring and a DHD pays it.
      */
-    static boolean dhdIsApart(final Stargate gate)
+    static DhdSpot dhdSpot(final Stargate gate)
     {
         final String shapeName = gate.getGateShapeName();
         final RingShape ring = (shapeName == null) ? null : V3ShapeRegistry.getRings().entrySet().stream()
             .filter(e -> e.getKey().equalsIgnoreCase(shapeName)).map(Map.Entry::getValue).findFirst().orElse(null);
-        final List<DhdBinding> dhds = gate.getDhds();
-        if (ring == null || !ring.hasDhdSpot() || dhds.isEmpty())
+        final Block button = gate.getGateDialLeverBlock();
+        final org.bukkit.block.BlockFace face = gate.getDhdBorneFacing();
+        if (ring == null || !ring.hasDhdSpot() || button == null || face == null)
         {
-            return false;
+            return DhdSpot.NOT_A_RING_GATE;
         }
         final GateRederivation.Layout layout = GateRederivation.layoutFor(gate, ring);
-        if (layout == null)
+        if (layout == null || layout.cells() == 0 || layout.covered() != layout.cells())
         {
-            return false;
+            return DhdSpot.UNKNOWN;
         }
         final GateGrid grid = layout.grid();
         final int[] p = ring.getDhdPosition();
-        final Block holder = dhds.get(0).holder();
-        if (holder == null)
-        {
-            return false;
-        }
-        return grid.x(ring.getDhdLayer(), p[2]) != holder.getX() || grid.y(p[1]) != holder.getY()
-            || grid.z(ring.getDhdLayer(), p[2]) != holder.getZ();
+        final boolean there = grid.x(ring.getDhdLayer(), p[2]) == button.getX() - face.getModX()
+            && grid.y(p[1]) == button.getY() - face.getModY()
+            && grid.z(ring.getDhdLayer(), p[2]) == button.getZ() - face.getModZ();
+        return there ? DhdSpot.AT_SPOT : DhdSpot.APART;
     }
 
     private static void count(final Map<Dropped, Integer> dropped, final Dropped kind, final boolean has)

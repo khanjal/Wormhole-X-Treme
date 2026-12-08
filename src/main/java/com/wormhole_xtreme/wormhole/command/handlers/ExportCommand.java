@@ -127,6 +127,8 @@ public class ExportCommand implements SubCommand
             case OWNER_UNKNOWN -> Messages.get(sender, "export.dropped.kind.owner-unknown");
             case OWNER_UUID -> Messages.get(sender, "export.dropped.kind.owner-uuid");
             case DHD_APART -> Messages.get(sender, "export.dropped.kind.dhd-apart");
+            case DHD_UNCHECKED -> Messages.get(sender, "export.dropped.kind.dhd-unchecked");
+            case DHD_TURNED -> Messages.get(sender, "export.dropped.kind.dhd-turned");
             case EXTRA_DHDS -> Messages.get(sender, "export.dropped.kind.extra-dhds");
         };
     }

@@ -91,6 +91,11 @@ Work towards [#46](https://github.com/khanjal/Wormhole-X-Treme/issues/46), the D
 - Build a ring with `gate build <ring>`, or ask for `/wormhole complete <name>`, before pressing its DHD button: the DHD is found first and the ring from it, within 12 blocks, and a press with neither is not searched for a ring.
 - bStats `gate_shapes` counts the rings and a new `dhd_types` pie counts `Plain`, `Sign` and `custom`.
 
+**Export:**
+
+- `/wormhole export sqlite` writes a ring with a `Sign` DHD under its older paired name (`Standard` as `StandardSignDial`); a `Large`, `Grand` or `Massive` with a sign, a custom DHD type, a `Large` and a `Minimal` are left out and listed, because the older plugins read those names as other shapes.
+- The export now also lists gates whose DHD stands away from the ring's own spot, is turned from its facing, or could not be checked.
+
 ### For server admins
 
 **Changed**

@@ -481,6 +481,17 @@ What does not carry over, and is listed after each export rather than dropped si
   chosen material group, frame material, dial sign target, and the owner's account id (they keep the
   name only). Each is counted.
 
+**Exporting 2.0 gates.** A gate on a ring is written under the older name of its ring and DHD type:
+`Standard` and `Horizontal` as themselves, with a `Sign` DHD as `StandardSignDial` and `HorizontalSignDial`
+(checked cell for cell against Dakto's shape files). `Large`, `Minimal` and `MinimalSignDial` are not the
+shapes the older plugins call by those names (this plugin's `Large` is 10 by 10, theirs 13 by 7; its `Minimal`
+and `MinimalSignDial` put the activation and dial cells a block off), so such a gate is skipped and named, as is a
+`Large`, `Grand` or `Massive` with a sign or a DHD of a custom type. A gate imported from an older database under
+a name this server has no shape of goes back under that name. These are counted: a DHD that stands away from its
+ring's own spot (the older plugins re-detect a gate from there and would not find it), one turned from the ring's
+facing, one whose place could not be checked because the gate's recorded blocks do not cover its ring, and more
+than one DHD (not possible before a later 2.0 piece).
+
 Importing the export again with `gate import` gives back the gates that came in that way.
 
 Your server needs a SQLite driver for this. It is not shipped — thirteen megabytes for a one-time

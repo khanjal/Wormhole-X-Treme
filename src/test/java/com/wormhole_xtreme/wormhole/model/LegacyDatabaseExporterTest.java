@@ -427,7 +427,7 @@ class LegacyDatabaseExporterTest
         try
         {
             assertEquals("Standard", LegacyDatabaseExporter.exportShape(ringGate("Standard", "Plain")).name());
-            assertEquals("Large", LegacyDatabaseExporter.exportShape(ringGate("Large", "Plain")).name());
+            assertEquals("Horizontal", LegacyDatabaseExporter.exportShape(ringGate("Horizontal", "Plain")).name());
         }
         finally
         {
@@ -451,9 +451,12 @@ class LegacyDatabaseExporterTest
         }
     }
 
-    /** {@code Large}, {@code Grand} and {@code Massive} with a sign have no older name: left out and listed, not renamed. */
+    /**
+     * This fork's {@code Large} is a 10 by 10 ring and Dakto's is 13 by 7, so a {@code Large} is never written under the
+     * name an older plugin would load as another shape, with a sign or without one.
+     */
     @Test
-    void aRingAndDhdWithNoOlderNameIsLeftOutAndSaid()
+    void largeIsNeverWrittenUnderTheOlderPluginsName()
     {
         loadTheShippedRings();
         try
@@ -461,12 +464,40 @@ class LegacyDatabaseExporterTest
             final LegacyDatabaseExporter.ExportShape large = LegacyDatabaseExporter.exportShape(ringGate("Large", "Sign"));
             assertNull(large.name());
             assertEquals("its ring \"Large\" with a Sign DHD has no name the older plugins know", large.refusal());
+            final LegacyDatabaseExporter.ExportShape plain = LegacyDatabaseExporter.exportShape(ringGate("Large", "Plain"));
+            assertNull(plain.name());
+            assertEquals("this server's Large is not the shape the older plugins call Large", plain.refusal());
             assertNull(LegacyDatabaseExporter.exportShape(ringGate("Standard", "Fancy")).name(),
                 "a custom DHD type has no older name either");
         }
         finally
         {
             V3ShapeRegistry.clear();
+        }
+    }
+
+    /**
+     * {@code Minimal} and {@code MinimalSignDial} stand a block from where Dakto's do (the activation and dial cells), so
+     * a loaded version 2 {@code Minimal} is left out and listed, while a name this server has no shape of is the older
+     * plugin's own and goes back as it came.
+     */
+    @Test
+    void aLoadedMinimalIsLeftOutButAnImportedOneGoesBack()
+    {
+        V3ShapeRegistry.clear();
+        assertEquals("Minimal", LegacyDatabaseExporter.exportShape(ringGate("Minimal", "Plain")).name());
+        final StargateShape minimal = new StargateShape();
+        minimal.setShapeName("Minimal");
+        StargateShapeRegistry.getStargateShapes().put("Minimal", minimal);
+        try
+        {
+            final LegacyDatabaseExporter.ExportShape out = LegacyDatabaseExporter.exportShape(ringGate("Minimal", "Plain"));
+            assertNull(out.name());
+            assertEquals("this server's Minimal is not the shape the older plugins call Minimal", out.refusal());
+        }
+        finally
+        {
+            StargateShapeRegistry.getStargateShapes().remove("Minimal");
         }
     }
 
@@ -509,14 +540,128 @@ class LegacyDatabaseExporterTest
         }
     }
 
-    /** A gate with no blocks to lay its ring on is not said to have its DHD apart: nothing is known. */
+    private static final org.bukkit.block.BlockFace[] FACINGS = { org.bukkit.block.BlockFace.NORTH,
+        org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.WEST };
+
+    /**
+     * A gate built from a ring laid at a grid, with its button on the holder the ring's {@code :DHD} names, moved by the
+     * given steps along the facing, to its right and up. The chunk is not loaded (the world mock says so), as at the
+     * export of a server whose far gates are not in memory.
+     */
+    private Stargate builtRingGate(final String ringName, final org.bukkit.block.BlockFace face, final int ahead,
+        final int right, final int up)
+    {
+        final RingShape ring = V3ShapeRegistry.getRings().get(ringName);
+        final org.bukkit.block.BlockFace rightFace = com.wormhole_xtreme.wormhole.utils.WorldUtils.getPerpendicularRightDirection(face);
+        final com.wormhole_xtreme.wormhole.logic.GateGrid grid =
+            new com.wormhole_xtreme.wormhole.logic.GateGrid(100, 64, 200, face, rightFace);
+        final Stargate gate = new Stargate();
+        gate.setGateName("Gate");
+        gate.setGateShapeName(ringName);
+        gate.setDhdType("Plain");
+        gate.setGateFacing(face);
+        gate.setGateWorld(world);
+        for (final com.wormhole_xtreme.wormhole.logic.GateBlueprint.Cell cell
+            : com.wormhole_xtreme.wormhole.logic.GateBlueprint.of(ring, grid))
+        {
+            if (cell.part() == com.wormhole_xtreme.wormhole.logic.GateBlueprint.Part.FRAME
+                || cell.part() == com.wormhole_xtreme.wormhole.logic.GateBlueprint.Part.CHEVRON)
+            {
+                gate.getGateStructureBlocks().add(new Location(world, cell.x(), cell.y(), cell.z()));
+            }
+        }
+        final int[] p = ring.getDhdPosition();
+        final int hx = grid.x(ring.getDhdLayer(), p[2]) + (ahead * face.getModX()) + (right * rightFace.getModX());
+        final int hy = grid.y(p[1]) + up;
+        final int hz = grid.z(ring.getDhdLayer(), p[2]) + (ahead * face.getModZ()) + (right * rightFace.getModZ());
+        gate.setGateDialLeverBlock(world.getBlockAt(hx + face.getModX(), hy, hz + face.getModZ()));
+        return gate;
+    }
+
+    /** The DHD at its ring's own spot is not apart, in every facing, and the chunk need not be loaded. */
     @Test
-    void aGateThatCannotBeLaidOnItsRingIsNotCalledApart()
+    void aDhdAtItsRingsSpotIsAtItsSpotInEveryFacing()
     {
         loadTheShippedRings();
         try
         {
-            assertFalse(LegacyDatabaseExporter.dhdIsApart(ringGate("Standard", "Plain")));
+            for (final String ring : V3ShapeRegistry.getRings().keySet())
+            {
+                for (final org.bukkit.block.BlockFace face : FACINGS)
+                {
+                    assertEquals(LegacyDatabaseExporter.DhdSpot.AT_SPOT,
+                        LegacyDatabaseExporter.dhdSpot(builtRingGate(ring, face, 0, 0, 0)), ring + " facing " + face);
+                }
+            }
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A DHD a block further out, to one side or a block up or down is apart, in every facing. */
+    @Test
+    void aDhdMovedFromItsRingsSpotIsApart()
+    {
+        loadTheShippedRings();
+        try
+        {
+            final int[][] moves = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 3, 2, 0 } };
+            for (final org.bukkit.block.BlockFace face : FACINGS)
+            {
+                for (final int[] m : moves)
+                {
+                    assertEquals(LegacyDatabaseExporter.DhdSpot.APART,
+                        LegacyDatabaseExporter.dhdSpot(builtRingGate("Standard", face, m[0], m[1], m[2])),
+                        face + " moved " + java.util.Arrays.toString(m));
+                }
+            }
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** Recorded blocks that do not cover the ring give no verdict, and the export counts that instead. */
+    @Test
+    void aGateThatDoesNotCoverItsRingIsUnchecked()
+    {
+        loadTheShippedRings();
+        try
+        {
+            final Stargate gate = builtRingGate("Standard", FACINGS[0], 0, 0, 0);
+            gate.getGateStructureBlocks().subList(0, gate.getGateStructureBlocks().size() / 2).clear();
+            assertEquals(LegacyDatabaseExporter.DhdSpot.UNKNOWN, LegacyDatabaseExporter.dhdSpot(gate));
+            final java.util.Map<LegacyDatabaseExporter.Dropped, Integer> dropped =
+                new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
+            LegacyDatabaseExporter.countDropped(gate, "n", dropped);
+            assertEquals(1, dropped.get(LegacyDatabaseExporter.Dropped.DHD_UNCHECKED));
+            assertNull(dropped.get(LegacyDatabaseExporter.Dropped.DHD_APART), "no wrong verdict is given");
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    /** A DHD that faces another way than its ring is counted, one that faces the ring's way is not. */
+    @Test
+    void aDhdTurnedFromItsRingsFacingIsCounted()
+    {
+        loadTheShippedRings();
+        try
+        {
+            final Stargate gate = builtRingGate("Standard", FACINGS[0], 0, 0, 0);
+            final java.util.Map<LegacyDatabaseExporter.Dropped, Integer> dropped =
+                new java.util.EnumMap<>(LegacyDatabaseExporter.Dropped.class);
+            gate.setDhdFacing(FACINGS[0]);
+            LegacyDatabaseExporter.countDropped(gate, "n", dropped);
+            assertNull(dropped.get(LegacyDatabaseExporter.Dropped.DHD_TURNED));
+            gate.setDhdFacing(FACINGS[2]);
+            LegacyDatabaseExporter.countDropped(gate, "n", dropped);
+            assertEquals(1, dropped.get(LegacyDatabaseExporter.Dropped.DHD_TURNED));
         }
         finally
         {
@@ -697,6 +842,34 @@ class LegacyDatabaseExporterTest
      */
     @Test
     void aRealDatabasesGatesExportToTheirOwnBytes() throws Exception
+    {
+        fixtureRoundTrip();
+    }
+
+    /**
+     * The same round trip on a 2.0 server: the shipped rings are loaded, so the fixture's {@code StandardSignDial}
+     * rows come in as {@code Standard} with a Sign DHD and must go out under the name they came with, byte for byte
+     * (the fittings are in those bytes), and {@code Standard} rows stay {@code Standard}.
+     */
+    @Test
+    void aRealDatabasesGatesExportToTheirOwnBytesWithTheRingsLoaded() throws Exception
+    {
+        loadTheShippedRings();
+        try
+        {
+            fixtureRoundTrip();
+            assertEquals("Sign", StargateManager.getStargate("Tin").getDhdType());
+            assertEquals("Standard", StargateManager.getStargate("Tin").getGateShapeName());
+            assertEquals("Plain", StargateManager.getStargate("Vanadium").getDhdType());
+            assertNull(StargateManager.getStargate("Tin").getDhdFacing(), "the older format keeps no DHD facing");
+        }
+        finally
+        {
+            V3ShapeRegistry.clear();
+        }
+    }
+
+    private void fixtureRoundTrip() throws Exception
     {
         final File fixture = new File("scripts/fixtures/legacy-2016/WormholeXTremeDB/WormholeXTreme.sqlite");
         assertTrue(fixture.isFile(), "the fixture is read from the repository root");
