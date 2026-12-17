@@ -46,6 +46,12 @@ public final class LegacyDatabaseExporter
     /** The file the database is written to. */
     public static final String DB_NAME = "WormholeXTreme.sqlite";
 
+    /**
+     * An empty table only an export has, which tells the importer that the arrival heights need no
+     * lift. A table of its own because the older plugins look up only the tables they know.
+     */
+    static final String MARKER_TABLE = "WormholeXTremeExport";
+
     /** What those forks call the schema this table layout belongs to. */
     private static final int SCHEMA_VERSION = 8;
 
@@ -216,6 +222,7 @@ public final class LegacyDatabaseExporter
                 + " WorldName VARCHAR(255) DEFAULT '', WorldEnvironment VARCHAR(255) DEFAULT '',"
                 + " Owner VARCHAR(255), GateShape VARCHAR(255) DEFAULT '',"
                 + " Message VARCHAR(1024) DEFAULT '', VisitCount INTEGER DEFAULT 0)");
+            ddl.executeUpdate("CREATE TABLE " + MARKER_TABLE + " (Version INTEGER)");
             // One row per schema step, as a database that grew up through them holds.
         }
         try (PreparedStatement versions = db.prepareStatement("INSERT INTO VersionInfo (Version) VALUES (?)"))

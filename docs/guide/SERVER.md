@@ -482,7 +482,9 @@ What does not carry over, and is listed after each export rather than dropped si
   chosen material group, frame material, dial sign target, and the owner's account id (they keep the
   name only). Each is counted.
 
-Importing the export again with `gate import` gives back the gates that came in that way.
+Importing the export again with `gate import` gives back the gates that came in that way. The file
+holds one extra empty table, `WormholeXTremeExport`, so the import knows its arrival heights are
+stored as the older plugins store them; the older plugins do not look at it.
 
 Your server needs a SQLite driver for this. It is not shipped — thirteen megabytes for a one-time
 import — but any server that *wrote* one of these databases already has one.

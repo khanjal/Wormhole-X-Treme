@@ -512,12 +512,13 @@ class GateSerializerTest
         assertEquals(y, s.getGateMinecartTeleportLocation().getY(), 1e-9);
     }
 
-    /** This fork's own legacy v8 for a gate with no custom material: four ordinals of -1, Y saved minus one. */
+    /** A version 8 record this fork saved, for a gate with no custom material: four ordinals of -1, Y saved minus one. */
     @Test
     void thisForksOwnLegacyVersion8WithNoMaterialsKeepsItsLift()
     {
         final World w = mockWorld();
-        final byte[] legacy = GateSerializer.stargateToLegacyBinary(gateArrivingAt(w, 66.0));
+        final byte[] legacy = originalLayoutVersion8(
+            GateSerializer.stargateToBinary(gateArrivingAt(w, 66.0)), -1, -1, -1, -1);
 
         assertEquals(8, legacy[0]);
         assertArrivesAt(66.0, legacy, w);
@@ -554,7 +555,7 @@ class GateSerializerTest
         final Stargate gate = gateArrivingAt(w, 66.0);
 
         final Stargate back = GateSerializer.parseVersionedData(
-            GateSerializer.stargateToLegacyBinary(gate), w, "rt", null);
+            GateSerializer.stargateToLegacyBinary(gate), w, "rt", null, true);
 
         assertEquals(gate.getGatePlayerTeleportLocation().getY(), back.getGatePlayerTeleportLocation().getY(), 1e-9);
         assertEquals(gate.getGateMinecartTeleportLocation().getY(), back.getGateMinecartTeleportLocation().getY(), 1e-9);

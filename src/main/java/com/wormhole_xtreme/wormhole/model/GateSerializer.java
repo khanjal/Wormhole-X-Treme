@@ -141,6 +141,19 @@ public final class GateSerializer
 
     public static Stargate parseVersionedData(final byte[] gateData, final World w, final String name, final StargateNetwork network)
     {
+        return parseVersionedData(gateData, w, name, network, false);
+    }
+
+    /**
+     * Reads a saved gate, for a caller that knows how its arrival height was written.
+     *
+     * @param arrivalYAsStored
+     *            true for a record from {@link #stargateToLegacyBinary}, whose arrival Y is already
+     *            where a traveller stands; false to go by the record itself
+     */
+    static Stargate parseVersionedData(final byte[] gateData, final World w, final String name,
+        final StargateNetwork network, final boolean arrivalYAsStored)
+    {
         final Stargate s = new Stargate();
         s.setGateName(name);
         s.setGateNetwork(network);
@@ -164,11 +177,11 @@ public final class GateSerializer
         }
         else if (s.getLoadedVersion() == 8)
         {
-            return readVersion8(gateData, w, name, network);
+            return readVersion8(gateData, w, name, network, arrivalYAsStored);
         }
         else if (s.getLoadedVersion() == 9)
         {
-            readVersion8Or9(s, byteBuff, w, true, false, false);
+            readVersion8Or9(s, byteBuff, w, true, false, arrivalYAsStored);
             warnIfBytesRemain(byteBuff);
             return s;
         }
@@ -187,9 +200,11 @@ public final class GateSerializer
      *
      * @param gateData
      *            the whole saved record, version byte included
+     * @param arrivalYAsStored
+     *            true if the arrival Y is known to need no lift, whichever layout this is
      */
     private static Stargate readVersion8(final byte[] gateData, final World w, final String name,
-        final StargateNetwork network)
+        final StargateNetwork network, final boolean arrivalYAsStored)
     {
         boolean byName;
         boolean namePresent = false;
@@ -209,7 +224,7 @@ public final class GateSerializer
         // A name really present under version 8 is only ever Dakto's writer (a real name, or its text
         // "null"), which keeps the arrival Y as it holds it in memory. Four "none" ordinals of -1 also
         // fit the names layout exactly, but are this fork's own v8 record, which saves Y minus one.
-        readVersion8Or9(s, byteBuff, w, byName, false, byName && namePresent);
+        readVersion8Or9(s, byteBuff, w, byName, false, arrivalYAsStored || (byName && namePresent));
         warnIfBytesRemain(byteBuff);
         return s;
     }
@@ -845,6 +860,9 @@ public final class GateSerializer
      * the bytes that follow, so a version 8 ordinal swallows the next bytes as a name, the rest
      * of the gate is misread and the plugin fails to enable. It reads version 9 correctly.
      *
+     * <p>The arrival Y is where a traveller stands, as those plugins keep it, and not the block under
+     * the feet that this fork's own saves hold; nothing in the record says so, so whoever stores it must.
+     *
      * @param s
      *            the gate
      * @return the bytes, or null if the gate could not be encoded
@@ -886,7 +904,7 @@ public final class GateSerializer
 
         final ByteBuffer dataArr = ByteBuffer.allocate(size);
 
-        writeAnchors(dataArr, s, version);
+        writeAnchors(dataArr, s, version, snapshot);
         writeSignAndTarget(dataArr, s, utfFaceBytes, utfIdcBytes, snapshot);
         writeRedstoneAndCustom(dataArr, s, byName);
         writeBlockLists(dataArr, s);
@@ -931,23 +949,28 @@ public final class GateSerializer
      *
      * <p>A gate without an iris lever or a name holder still writes a block-sized run of
      * zeroes, because the reader counts its way through rather than looking for markers.
+     *
+     * @param snapshot
+     *            true for an export, whose arrival points keep the Y they have in memory
      */
-    private static void writeAnchors(final ByteBuffer dataArr, final Stargate s, final byte version)
+    private static void writeAnchors(final ByteBuffer dataArr, final Stargate s, final byte version,
+        final boolean snapshot)
     {
         dataArr.put(version);
         dataArr.put(DataUtils.blockToBytes(s.getGateDialLeverBlock()));
         dataArr.put(s.getGateIrisLeverBlock() != null ? DataUtils.blockToBytes(s.getGateIrisLeverBlock()) : emptyBlock());
         dataArr.put(s.getGateNameBlockHolder() != null ? DataUtils.blockToBytes(s.getGateNameBlockHolder()) : emptyBlock());
-        // Serialize player teleport location as the EP block location (feet Y - 1)
+        // Serialize player teleport location as the EP block location (feet Y - 1), except in an export
+        final double drop = snapshot ? 0.0 : 1.0;
         final Location playerSaveLoc = s.getGatePlayerTeleportLocation().clone();
-        playerSaveLoc.setY(playerSaveLoc.getY() - 1.0);
+        playerSaveLoc.setY(playerSaveLoc.getY() - drop);
         dataArr.put(DataUtils.locationToBytes(playerSaveLoc));
 
         // Serialize minecart teleport location similarly; fall back to player location if null
         if (s.getGateMinecartTeleportLocation() != null)
         {
             final Location minecartSaveLoc = s.getGateMinecartTeleportLocation().clone();
-            minecartSaveLoc.setY(minecartSaveLoc.getY() - 1.0);
+            minecartSaveLoc.setY(minecartSaveLoc.getY() - drop);
             dataArr.put(DataUtils.locationToBytes(minecartSaveLoc));
         }
         else
