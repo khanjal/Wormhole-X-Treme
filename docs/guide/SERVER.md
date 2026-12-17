@@ -458,6 +458,8 @@ nothing. If old gates are found on startup and you have none, the log says so on
 
 `WormholeXTremeDB/` keeps its name because that is how the import finds the database.
 
+The import only reads SQLite. A Dakto WormholeXTreme server that runs on MySQL or MariaDB has no SQLite file to read, or has a stale one from before it switched, which imports the old gates without complaint; check the file's date before trusting it.
+
 **`/wormhole export sqlite`** is the way back out, for going back to the original plugin or running
 Dakto's WormholeXTreme on a second server. It needs `wormhole.export` and writes a new
 `WormholeXTreme.sqlite` into `exports/<yyyyMMdd-HHmmss>/` (with `-2`, `-3` on a clash) under the plugin folder, never into
@@ -468,7 +470,8 @@ export lists those gates. The 2011 original does not read version 9, and only Da
 tried. Against a real Dakto 1.1.8 on Paper 1.20.4 and 1.21.11 every gate loaded with its name,
 network, shape and location, and Dakto's `updategate -all` re-detected each one from its blocks.
 The light and iris materials and the woosh depth were checked in Dakto; structure and portal
-materials are covered only by this plugin's own round-trip test. A material name the loading server's
+materials are covered only by this plugin's own round-trip test, and the arrival height was corrected
+after that run, from Dakto's source, and has not been tried there. A material name the loading server's
 Minecraft version lacks (exported on 1.21.x, loaded on 1.20.x) was not tried.
 
 What does not carry over, and is listed after each export rather than dropped silently:
@@ -480,7 +483,9 @@ What does not carry over, and is listed after each export rather than dropped si
   chosen material group, frame material, dial sign target, and the owner's account id (they keep the
   name only). Each is counted.
 
-Importing the export again with `gate import` gives back the gates that came in that way.
+Importing the export again with `gate import` gives back the gates that came in that way. The file
+holds one extra empty table, `WormholeXTremeExport`, so the import knows its arrival heights are
+stored as the older plugins store them; the older plugins do not look at it.
 
 Your server needs a SQLite driver for this. It is not shipped — thirteen megabytes for a one-time
 import — but any server that *wrote* one of these databases already has one.

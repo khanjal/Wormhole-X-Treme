@@ -86,9 +86,9 @@ class LegacyImportTest
     void aRowWithNoGateNameIsSkipped() throws Exception
     {
         assertEquals("no name",
-            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, "world"), null, new int[1]));
+            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, "world"), null, new int[1], false));
         assertEquals("no name",
-            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, "world"), "", new int[1]));
+            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, "world"), "", new int[1], false));
     }
 
     /** A gate already on this server is left alone rather than imported over. */
@@ -101,7 +101,7 @@ class LegacyImportTest
         try
         {
             assertEquals("a gate of that name is already here",
-                LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, "world"), "alpha", new int[1]));
+                LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, "world"), "alpha", new int[1], false));
         }
         finally
         {
@@ -119,9 +119,9 @@ class LegacyImportTest
     void aRowWithNoGateDataIsSkipped() throws Exception
     {
         assertEquals("no gate data",
-            LegacyDatabaseImporter.importOne(row(null, "world"), "alpha", new int[1]));
+            LegacyDatabaseImporter.importOne(row(null, "world"), "alpha", new int[1], false));
         assertEquals("no gate data",
-            LegacyDatabaseImporter.importOne(row(new byte[0], "world"), "alpha", new int[1]));
+            LegacyDatabaseImporter.importOne(row(new byte[0], "world"), "alpha", new int[1], false));
     }
 
     /** And one that never recorded which world it was in. */
@@ -129,9 +129,9 @@ class LegacyImportTest
     void aRowWithNoWorldRecordedIsSkipped() throws Exception
     {
         assertEquals("no world recorded",
-            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, null), "alpha", new int[1]));
+            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, null), "alpha", new int[1], false));
         assertEquals("no world recorded",
-            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, ""), "alpha", new int[1]));
+            LegacyDatabaseImporter.importOne(row(new byte[] { 9 }, ""), "alpha", new int[1], false));
     }
 
 

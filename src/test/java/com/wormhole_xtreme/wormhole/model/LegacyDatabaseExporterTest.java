@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -41,6 +42,7 @@ import org.mockito.MockedStatic;
 import com.wormhole_xtreme.wormhole.PluginTestSupport;
 import com.wormhole_xtreme.wormhole.WormholeXTreme;
 import com.wormhole_xtreme.wormhole.utils.DataLayout;
+import com.wormhole_xtreme.wormhole.utils.DataUtils;
 
 /**
  * {@code /wormhole export sqlite} against a real SQLite file: what goes out is what the importer
@@ -187,6 +189,21 @@ class LegacyDatabaseExporterTest
         assertEquals(7, second.getGateCustomWooshTicks());
     }
 
+    /** A version 8 record cannot say its arrival height needs no lift, so the file has to, or each trip out and in climbs a block. */
+    @Test
+    void aGateWithNoCustomMaterialComesBackFromAnExportAtTheSameHeight() throws Exception
+    {
+        final byte[] before = GateSerializer.stargateToBinary(importedGate("Abydos"));
+        final LegacyDatabaseExporter.Result out = LegacyDatabaseExporter.export();
+        assertTrue(out.getCustomMaterialGates().isEmpty(), "this is about a version 8 record");
+
+        clearGates();
+        Files.copy(out.getFile().toPath(), legacyDatabase().toPath(), StandardCopyOption.REPLACE_EXISTING);
+        assertEquals(1, importWithWorldLoaded().getImported());
+
+        assertArrayEquals(before, GateSerializer.stargateToBinary(StargateManager.getStargate("Abydos")));
+    }
+
     /**
      * The blob is version 8, the newest the original plugin reads, and the table carries the
      * columns the other fork reads too.
@@ -268,6 +285,38 @@ class LegacyDatabaseExporterTest
             gate.setGateCustomLightMaterial(null);
             gate.setGateCustomIrisMaterial(null);
         }
+    }
+
+    /**
+     * The arrival points go out at the height a traveller stands, at either version: Dakto and the
+     * original read them back as they are, so a block taken off here lands their players in the floor.
+     */
+    @Test
+    void theArrivalPointsAreExportedAtTheHeightTheyHave() throws Exception
+    {
+        final Stargate gate = importedGate("Abydos");
+        gate.setGatePlayerTeleportLocation(new Location(world, 10.5, 66.0, 10.5));
+        gate.setGateMinecartTeleportLocation(new Location(world, 10.5, 67.0, 10.5));
+        assertStoredArrivalHeights(8, 66.0, 67.0, exportedGateData());
+
+        gate.setGateMinecartTeleportLocation(null);
+        assertStoredArrivalHeights(8, 66.0, 66.0, exportedGateData());
+
+        gate.setGateCustom(true);
+        gate.setGateCustomIrisMaterial(Material.GLASS);
+        assertStoredArrivalHeights(9, 66.0, 66.0, exportedGateData());
+    }
+
+    /** Read at their offsets, as another plugin would: a version byte, three 12-byte blocks, then two locations led by x and y. */
+    private static void assertStoredArrivalHeights(final int version, final double player, final double minecart,
+        final byte[] data)
+    {
+        final int firstLocation = 1 + 3 * 12;
+        final int locationSize = DataUtils.locationToBytes(new Location(null, 0, 0, 0)).length;
+        final ByteBuffer stored = ByteBuffer.wrap(data);
+        assertEquals(version, data[0]);
+        assertEquals(player, stored.getDouble(firstLocation + Double.BYTES), 1e-9);
+        assertEquals(minecart, stored.getDouble(firstLocation + locationSize + Double.BYTES), 1e-9);
     }
 
     /** The gates written as version 9 are reported by name, and a gate without a custom material is not among them. */

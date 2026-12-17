@@ -25,10 +25,9 @@ import com.wormhole_xtreme.wormhole.utils.DataLayout;
  * gates and a plugin that cannot see any of them -- and, because the two use the same folder,
  * with their old data sitting right next to the new empty one.
  *
- * <p>The blobs need no new code to read. {@link GateSerializer#parseVersionedData} already
- * understands binary versions 3 through 9, which is the whole history of that format, because
- * this fork inherited the same reader. All this class does is get the rows out and hand each
- * blob over.
+ * <p>{@link GateSerializer#parseVersionedData} reads the blobs: binary versions 3 through 9, which
+ * is the whole history of that format. This class gets the rows out and hands each blob over, saying
+ * whether the database is one of our own exports, which the blob cannot.
  *
  * <p>Nothing is written back to the database and nothing is deleted. If an import goes wrong
  * the original is still there, and running it twice does not double the gates -- names that
@@ -161,6 +160,7 @@ public final class LegacyDatabaseImporter
         try (Connection connection = DriverManager.getConnection(
                 "jdbc:sqlite:" + db.getAbsolutePath()))
         {
+            final boolean ownExport = isOwnExport(connection);
             // Only the columns this fork can use. Owner arrived in schema 5 and WorldName in
             // 4, so both may be absent on an old enough database -- read defensively rather
             // than naming them in the query and failing the whole import over a column.
@@ -172,7 +172,7 @@ public final class LegacyDatabaseImporter
             {
                 while (rows.next())
                 {
-                    if (importOneQuietly(rows, movedExits, skipped))
+                    if (importOneQuietly(rows, movedExits, skipped, ownExport))
                     {
                         imported++;
                     }
@@ -190,6 +190,20 @@ public final class LegacyDatabaseImporter
         return done;
     }
 
+    /** Whether {@link LegacyDatabaseExporter} made this database, so its arrival heights are as stored. */
+    private static boolean isOwnExport(final Connection connection) throws SQLException
+    {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"))
+        {
+            query.setString(1, LegacyDatabaseExporter.MARKER_TABLE);
+            try (ResultSet found = query.executeQuery())
+            {
+                return found.next();
+            }
+        }
+    }
+
     /**
      * Imports one row, and keeps going if that one row cannot be read.
      *
@@ -203,18 +217,20 @@ public final class LegacyDatabaseImporter
      *            a one-element counter, incremented when a gate's exit had to be moved
      * @param skipped
      *            collects a line per gate that was not imported, and why
+     * @param ownExport
+     *            whether the database came from {@link LegacyDatabaseExporter}
      * @return true if the gate was imported
      * @throws java.sql.SQLException
      *             if the row cannot be read
      */
     private static boolean importOneQuietly(final ResultSet rows, final int[] movedExits,
-        final List<String> skipped)
+        final List<String> skipped, final boolean ownExport)
         throws SQLException
     {
         final String name = column(rows, "Name");
         try
         {
-            final String outcome = importOne(rows, name, movedExits);
+            final String outcome = importOne(rows, name, movedExits, ownExport);
             if (outcome == null)
             {
                 return true;
@@ -246,6 +262,8 @@ public final class LegacyDatabaseImporter
      * @param movedExits
      *            a one-element counter, incremented when this gate's exit point had to be
      *            moved clear of the portal
+     * @param ownExport
+     *            whether the database came from {@link LegacyDatabaseExporter}
      * @return null if it was imported, or why it was not
      * @throws java.sql.SQLException
      *             if the row cannot be read
@@ -254,7 +272,7 @@ public final class LegacyDatabaseImporter
     // exercised directly by LegacyImportTest, the same reason BeamCommand.resolveDestination
     // is. LegacySqliteImportTest runs the whole import against a real database.
     static String importOne(final ResultSet rows, final String name,
-        final int[] movedExits)
+        final int[] movedExits, final boolean ownExport)
         throws SQLException
     {
         final byte[] data = rows.getBytes("GateData");
@@ -265,7 +283,7 @@ public final class LegacyDatabaseImporter
             return refusal;
         }
 
-        final Stargate gate = readGate(rows, name, data, Bukkit.getWorld(worldName));
+        final Stargate gate = readGate(rows, name, data, Bukkit.getWorld(worldName), ownExport);
         if (gate == null)
         {
             return "the stored gate could not be read";
@@ -327,15 +345,17 @@ public final class LegacyDatabaseImporter
      *            the stored gate blob
      * @param world
      *            the world it belongs in
+     * @param ownExport
+     *            whether the database came from {@link LegacyDatabaseExporter}
      * @return the gate, or null if the blob would not parse
      */
     private static Stargate readGate(final ResultSet rows, final String name, final byte[] data,
-        final World world)
+        final World world, final boolean ownExport)
     {
         final String networkName = column(rows, "Network");
         final StargateNetwork network = ((networkName == null) || networkName.isEmpty())
             ? null : StargateManager.addStargateNetwork(networkName);
-        return GateSerializer.parseVersionedData(data, world, name, network);
+        return GateSerializer.parseVersionedData(data, world, name, network, ownExport);
     }
 
     /**
