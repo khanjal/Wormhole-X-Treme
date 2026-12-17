@@ -195,8 +195,8 @@ public final class GateSerializer
      * <p>A quiet trial read decides the layout, then the gate is read once for real. The names layout
      * wins only if it uses every byte, since the ordinal layout is fixed-size and the names layout is
      * not; otherwise the ordinal read stands, as it always did, trailing-bytes warning and all. When
-     * both would use every byte (all four materials absent) names win, as an ordinal of 0 is not a
-     * real custom material.
+     * both would use every byte (all four materials absent) names win, and four ordinals of -1 read
+     * as four absent names.
      *
      * @param gateData
      *            the whole saved record, version byte included
@@ -476,8 +476,8 @@ public final class GateSerializer
      * @param quiet
      *            true for a trial read, which logs nothing and leaves the dial sign alone
      * @param arrivalYAsStored
-     *            true for Dakto's record, whose arrival Y is already where a traveller stands; false
-     *            for this fork's own, which saves the block under the feet and adds one back
+     *            true for Dakto's record and our own export, whose arrival Y is already where a
+     *            traveller stands; false for this fork's own save, which holds the block under the feet
      * @return whether any custom material was stored as a name with text in it (a positive length)
      */
     private static boolean readVersion8Or9(final Stargate s, final ByteBuffer byteBuff, final World w,
@@ -614,12 +614,14 @@ public final class GateSerializer
     /**
      * The way the gate faces, and the two arrival points it puts you at.
      *
-     * <p>The writer takes a block off each height and this puts it back, because what is
+     * <p>This fork's own save takes a block off each height and this puts it back, because what is
      * saved is the block and what is wanted is where somebody stands on it. Yaw comes from
      * the facing rather than from the file, so an arrival always looks out of the gate.
      *
      * @param s
      *            the gate being built, already carrying its teleport locations
+     * @param arrivalYAsStored
+     *            true if no block was taken off, so none is put back
      */
     private static void readFacingAndOrientation(final Stargate s, final ByteBuffer byteBuff,
         final boolean arrivalYAsStored)

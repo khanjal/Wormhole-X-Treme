@@ -189,6 +189,21 @@ class LegacyDatabaseExporterTest
         assertEquals(7, second.getGateCustomWooshTicks());
     }
 
+    /** A version 8 record cannot say its arrival height needs no lift, so the file has to, or each trip out and in climbs a block. */
+    @Test
+    void aGateWithNoCustomMaterialComesBackFromAnExportAtTheSameHeight() throws Exception
+    {
+        final byte[] before = GateSerializer.stargateToBinary(importedGate("Abydos"));
+        final LegacyDatabaseExporter.Result out = LegacyDatabaseExporter.export();
+        assertTrue(out.getCustomMaterialGates().isEmpty(), "this is about a version 8 record");
+
+        clearGates();
+        Files.copy(out.getFile().toPath(), legacyDatabase().toPath(), StandardCopyOption.REPLACE_EXISTING);
+        assertEquals(1, importWithWorldLoaded().getImported());
+
+        assertArrayEquals(before, GateSerializer.stargateToBinary(StargateManager.getStargate("Abydos")));
+    }
+
     /**
      * The blob is version 8, the newest the original plugin reads, and the table carries the
      * columns the other fork reads too.

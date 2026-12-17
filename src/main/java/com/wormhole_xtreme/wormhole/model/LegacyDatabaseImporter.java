@@ -25,10 +25,9 @@ import com.wormhole_xtreme.wormhole.utils.DataLayout;
  * gates and a plugin that cannot see any of them -- and, because the two use the same folder,
  * with their old data sitting right next to the new empty one.
  *
- * <p>The blobs need no new code to read. {@link GateSerializer#parseVersionedData} already
- * understands binary versions 3 through 9, which is the whole history of that format, because
- * this fork inherited the same reader. All this class does is get the rows out and hand each
- * blob over.
+ * <p>{@link GateSerializer#parseVersionedData} reads the blobs: binary versions 3 through 9, which
+ * is the whole history of that format. This class gets the rows out and hands each blob over, saying
+ * whether the database is one of our own exports, which the blob cannot.
  *
  * <p>Nothing is written back to the database and nothing is deleted. If an import goes wrong
  * the original is still there, and running it twice does not double the gates -- names that
